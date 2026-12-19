@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Email import for the MCP server: `begin_email_import`, `check_email_imports`, `prepare_email_review` and `add_email_journal_entries` let a parent's AI assistant add emails from a school or therapist to their child's journal, after the parent approves the list. Offered only by the MCP server run with a person's own token, and usable only for a child that person is a parent or guardian of; the embedded library and schema-only modes are unchanged. Requires an API with email import and the parent's **Let AI tools make changes** switch.
+
 ## [0.1.0] - 2025-01-10
 
 ### Added

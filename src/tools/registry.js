@@ -68,7 +68,32 @@ export class ToolRegistry {
 
     // Register all tools
     this.tools = new Map();
+    // Tools whose arguments carry private content and are never logged, at any level.
+    this.privateArgumentTools = new Set();
     this.registerTools();
+  }
+
+  /**
+   * Add the email import tools (src/emailImport/index.js). Only the stdio server calls this,
+   * and only for a parent's personal MCP token: the library and schema-only modes keep their
+   * tool set unchanged and never load the import module. A closed tool list still applies.
+   *
+   *   await toolRegistry.registerEmailImportTools();
+   */
+  async registerEmailImportTools(environment) {
+    const { createEmailImportTools } = await import('../emailImport/index.js');
+    this.toolInstances.emailImport = createEmailImportTools(this.sessionManager, this.apiOptions, environment);
+    for (const instance of this.toolInstances.emailImport) {
+      const { name } = instance.constructor.definition;
+      if (this.allowedTools !== undefined && !this.allowedTools.includes(name)) continue;
+      this.privateArgumentTools.add(name);
+      this.registerToolClass(instance.constructor, instance);
+    }
+  }
+
+  /** Whether a tool's arguments may appear in logs. */
+  logsArguments(name) {
+    return !this.privateArgumentTools.has(name);
   }
 
   registerTools() {
@@ -131,7 +156,11 @@ export class ToolRegistry {
     }));
   }
 
-  async executeTool(name, args, sessionId) {
+  /**
+   * @param {Object} [call] - what the transport knows about this call: `signal`, aborted when
+   *   the host cancels it, and `receivedAt`, the epoch milliseconds at which it arrived
+   */
+  async executeTool(name, args, sessionId, call) {
     assertToolAllowed(this.allowedTools, name);
     const tool = this.tools.get(name);
     if (!tool) {
@@ -143,7 +172,7 @@ export class ToolRegistry {
 
     const startTime = Date.now();
     try {
-      const result = await tool.handler(args, session);
+      const result = await tool.handler(args, session, call);
       const duration = Date.now() - startTime;
       logger.debug('Tool executed successfully', { tool: name, durationMs: duration });
       
