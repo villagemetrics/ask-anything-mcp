@@ -70,6 +70,9 @@ const PINNED = [
   ['AC-FEED-05', 'rules', 'Send no files, images, HTML or links for anyone to fetch.'],
   ['AC-FEED-05', 'add_email_journal_entries', 'the sender\'s own words as plain text, with omission markers and photo description lines, no files, links to fetch, HTML or other markup.'],
 
+  // AC-REVIEW-01: an email already imported is left out of lists, results and counts.
+  ['AC-REVIEW-01', 'check_email_imports', '- omit: already imported or deleted, or a second copy of an email in this request. Drop it silently. Never list, count or mention it.'],
+
   // AC-REVIEW-03: one review message, one question, only the parent's clear yes.
   ['AC-REVIEW-03', 'prepare_email_review', '- Name the child.\n- Say who will see the emails, using the audience notice in the result.\n- Give one short line per email: its date, its sender and the observation in a few words.\n- Ask one question: whether to add these emails.'],
   ['AC-REVIEW-03', 'prepare_email_review', 'Only a clear yes approves the list, and it approves that list alone. A no, an unclear answer or no reply adds nothing.'],

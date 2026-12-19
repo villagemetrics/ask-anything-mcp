@@ -485,6 +485,29 @@ describe('Email import tools', function () {
       expect((await rejection(add(shorter.listHandle, [additionOf(report(), handles[0])]))).message).to.include('not on this review list');
       expect(fake.requestsTo('add')).to.deep.equal([]);
     });
+
+    it('AC-REVIEW-02: an email left off a list, or on a list the parent declined, is new again in a later request', async function () {
+      const friday = report({ ref: 'friday', subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const first = await begin();
+      const firstHandles = (await check(first.requestHandle, [report(), friday])).results.map(result => result.candidateHandle);
+      // The parent leaves Tuesday off, then answers no to the list that is left: nothing is added.
+      await prepare(first.requestHandle, [firstHandles[1]]);
+      expect(fake.requestsTo('add')).to.deep.equal([]);
+
+      // A later request checks both again with VillageMetrics, and both are new, under new handles.
+      const checksBefore = fake.requestsTo('check').length;
+      const later = await begin();
+      const rechecked = await check(later.requestHandle, [report(), friday]);
+      expect(fake.requestsTo('check').length).to.be.above(checksBefore + 1, 'checked again, not remembered');
+      expect(rechecked.results.map(result => result.status)).to.deep.equal(['new', 'new']);
+      const handles = rechecked.results.map(result => result.candidateHandle);
+      expect(handles.filter(handle => firstHandles.includes(handle))).to.deep.equal([]);
+
+      // And either can now be listed and added.
+      const list = await prepare(later.requestHandle, handles);
+      const result = await add(list.listHandle, [additionOf(report(), handles[0]), additionOf(friday, handles[1])]);
+      expect(result).to.include({ added: 2, failed: 0, complete: true });
+    });
   });
 
   describe('add_email_journal_entries', function () {
