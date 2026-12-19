@@ -229,6 +229,15 @@ describe('Email import tools', function () {
       expect(fake.requestsTo('check')).to.deep.equal([]);
     });
 
+    it('AC-FIND-02: accepts a school, an organization and a person as sources, and never sends them', async function () {
+      const sources = ['Lincoln Elementary', 'Bright Futures Therapy Center', 'Dana, speech therapist'];
+      const started = await begin({ sources });
+      expect(started).to.include({ started: true, child: 'Maya' });
+      expect(started.requestHandle).to.be.a('string');
+      const sent = JSON.stringify(fake.requests);
+      for (const source of [...sources, 'Bright Futures', 'speech therapist']) expect(sent, source).to.not.include(source);
+    });
+
     it('refuses a child the token does not reach and malformed arguments', async function () {
       expect(await begin({ childId: 'someone-else' })).to.include({ started: false, reason: 'not_parent_or_guardian' });
       expect((await rejection(begin({ sources: [] }))).message).to.include('sources is required');
@@ -270,9 +279,12 @@ describe('Email import tools', function () {
         report({ ref: 'too-old', arrivedAt: '2025-12-18T14:30:45Z' }),
         report({ ref: 'stranger-forward', forwarded: true, forwardedFrom: 'grandma@elsewhere.example', arrivedAt: '2026-12-15T14:04' }),
         report({ ref: 'name-only-forward', forwarded: true, forwardedFrom: undefined, arrivedAt: '2026-12-15T14:04' }),
-        report({ ref: 'twice', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-11-01T01:30' })
+        report({ ref: 'twice', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-11-01T01:30' }),
+        // AC-FIND-04: a parent's forward whose block shows no original sender or no sent time.
+        report({ ref: 'forward-no-sender', senderAddress: '', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-15T14:04', internetMessageId: undefined }),
+        report({ ref: 'forward-no-time', forwarded: true, forwardedFrom: SAM, arrivedAt: '', internetMessageId: undefined })
       ]);
-      expect(result.results.map(item => item.status)).to.deep.equal(new Array(8).fill('failed'));
+      expect(result.results.map(item => item.status)).to.deep.equal(new Array(10).fill('failed'));
       const reasons = Object.fromEntries(result.results.map(item => [item.ref, item.reason]));
       expect(reasons['no-sender']).to.include('address is missing');
       expect(reasons['display-name']).to.include('one email address alone');
@@ -282,9 +294,46 @@ describe('Email import tools', function () {
       expect(reasons['stranger-forward']).to.include('not forwarded from the email address');
       expect(reasons['name-only-forward']).to.include('not forwarded from the email address');
       expect(reasons.twice).to.include('happened twice');
+      expect(reasons['forward-no-sender']).to.include('address is missing');
+      expect(reasons['forward-no-time']).to.include('missing');
       expect(result.complete).to.equal(false);
       // Only the begin probe ever reached the check route.
       expect(fake.requestsTo('check')).to.have.length(1);
+    });
+
+    it('AC-FIND-03: takes an email exactly 365 days old and refuses one a second older, a forward\'s block included', async function () {
+      const started = await begin({ periodStart: '2025-12-01' });
+      expect(started).to.include({ periodShortened: true, receivedFrom: '2025-12-19T14:30:45Z' });
+      const result = await check(started.requestHandle, [
+        report({ ref: 'at-limit', subject: 'At the limit', arrivedAt: '2025-12-19T14:30:45Z', internetMessageId: undefined }),
+        report({ ref: 'past-limit', subject: 'Past the limit', arrivedAt: '2025-12-19T14:30:44Z', internetMessageId: undefined }),
+        // A recent forward of a report sent over a year ago: the block's time decides.
+        report({ ref: 'old-forward', subject: 'First week', forwarded: true, forwardedFrom: SAM, arrivedAt: '2025-10-14T15:00', internetMessageId: undefined })
+      ]);
+      const byRef = Object.fromEntries(result.results.map(item => [item.ref, item]));
+      expect(byRef['at-limit'].status).to.equal('new');
+      expect(byRef['at-limit'].candidateHandle).to.match(/^email_/);
+      expect(byRef['past-limit']).to.include({ status: 'failed' });
+      expect(byRef['past-limit'].reason).to.include('more than a year old');
+      expect(byRef['old-forward']).to.include({ status: 'failed' });
+      expect(byRef['old-forward'].reason).to.include('more than a year old');
+      // Only the email at the limit was sent to be checked.
+      expect(fake.requestsTo('check')[1].body.candidates).to.have.length(1);
+    });
+
+    it('AC-FEED-01: checks a valid email beside ones that fail, failing only those', async function () {
+      const started = await begin();
+      const result = await check(started.requestHandle, [
+        report({ ref: 'no-sender', senderAddress: '' }),
+        report(),
+        report({ ref: 'no-time', arrivedAt: '' })
+      ]);
+      expect(result.results.map(item => [item.ref, item.status])).to.deep.equal([['no-sender', 'failed'], ['tuesday', 'new'], ['no-time', 'failed']]);
+      expect(result.results[1].candidateHandle).to.match(/^email_/);
+      expect(fake.requestsTo('check')[1].body.candidates).to.deep.equal([
+        { exactKey: identity.exactKey(CHILD_ID, '<tuesday-1@mail.lincoln.example>'),
+          nearKeys: identity.windowNearKeys(CHILD_ID, 'Rivera@Lincoln.example', "Maya's day – Tuesday", '2026-12-15T19:04:31Z') }
+      ]);
     });
 
     it('checks a parent\'s forward as the original it carries, by near key alone', async function () {
@@ -485,6 +534,47 @@ describe('Email import tools', function () {
       expect((await add(skipping.list.listHandle, [wednesday], 'skipOnce')).added).to.equal(1);
       // The next request asks again by default.
       expect((await begin()).reviewMode).to.equal('review');
+    });
+
+    it('AC-REVIEW-04: in skipOnce mode still checks every email, fixes the list and binds each item to what was checked', async function () {
+      const saved = report({ ref: 'saved', subject: 'Already imported', arrivedAt: '2026-12-14T19:01:02Z', internetMessageId: undefined });
+      fake.save(saved);
+      const friday = report({ ref: 'friday', subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const started = await begin({ reviewMode: 'skipOnce' });
+      expect(started.reviewMode).to.equal('skipOnce');
+      const checked = await check(started.requestHandle, [report(), saved, friday]);
+      // An email already in the journal comes back omit, with no handle to add it by.
+      expect(checked.results[1]).to.deep.equal({ ref: 'saved', status: 'omit' });
+      const [tuesdayHandle, , fridayHandle] = checked.results.map(item => item.candidateHandle);
+      // The list is fixed with the Tuesday email alone; nothing off it can be added.
+      expect((await rejection(add('review_list_none', [additionOf(report(), tuesdayHandle)], 'skipOnce'))).message).to.include('no longer active');
+      const list = await prepare(started.requestHandle, [tuesdayHandle]);
+      expect(list).to.include({ reviewMode: 'skipOnce', decisionToSend: 'skipOnce' });
+      fake.requests.length = 0;
+      expect((await rejection(add(list.listHandle, [additionOf(friday, fridayHandle)], 'skipOnce'))).message).to.include('not on this review list');
+      expect((await rejection(add(list.listHandle, [additionOf(report(), 'email_made-up')], 'skipOnce'))).message).to.include('not on this review list');
+      // A changed sender or subject is refused before it is sent.
+      const changed = await add(list.listHandle, [additionOf(report(), tuesdayHandle, { subject: 'Picture day is Thursday' })], 'skipOnce');
+      expect(changed.results[0]).to.include({ outcome: 'failed', retryable: false });
+      expect(changed.results[0].reason).to.include('differs from the email that was checked');
+      const otherSender = await add(list.listHandle, [additionOf(report(), tuesdayHandle, { senderAddress: 'someone@else.example' })], 'skipOnce');
+      expect(otherSender.results[0]).to.include({ outcome: 'failed', retryable: false });
+      expect(otherSender.results[0].reason).to.include('differs from the email that was checked');
+      expect(fake.requestsTo('add')).to.deep.equal([]);
+    });
+
+    it('AC-FEED-05, AC-FEED-04: sends only the prepared text, never a field the assistant adds to an item', async function () {
+      const { handles, list } = await reviewed();
+      const item = additionOf(report(), handles[0], {
+        attachments: [{ filename: 'art-table.png', data: 'iVBORw0KGgo=' }],
+        image: 'data:image/png;base64,iVBORw0KGgo=',
+        to: ['lindsey@family.example'], cc: ['principal@lincoln.example'], html: '<p>Maya</p>'
+      });
+      expect((await add(list.listHandle, [item])).added).to.equal(1);
+      const [sent] = fake.requestsTo('add').map(request => request.body);
+      expect(Object.keys(sent).sort()).to.deep.equal(['arrivedAt', 'attemptId', 'exactKey', 'permissionVersion', 'senderAddress', 'senderName', 'subject', 'text', 'timeZone']);
+      expect(JSON.stringify(sent)).to.not.include('iVBORw0KGgo');
+      expect(JSON.stringify(sent)).to.not.include('principal@');
     });
 
     it('refuses an item that is not the email that was checked, without sending it', async function () {

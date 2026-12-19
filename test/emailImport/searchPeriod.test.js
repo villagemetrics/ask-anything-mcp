@@ -82,6 +82,15 @@ describe('Email import search period', function () {
       expect(period).to.deep.equal({ refused: 'older_than_a_year' });
     });
 
+    it('AC-FIND-03: keeps a period ending exactly 365 days before the request, and refuses one ending a second earlier', function () {
+      // Dec 19 2025 in New York ends at 04:59:59 UTC on Dec 20 (EST). 365 days after that second is the request.
+      const atLimit = computeSearchPeriod({ requestInstant: at('2026-12-20T04:59:59Z'), timeZone: NEW_YORK, periodEnd: '2025-12-19' });
+      expect(atLimit).to.include({ receivedFrom: '2025-12-20T04:59:59Z', receivedThrough: '2025-12-20T04:59:59Z', periodShortened: true });
+      // One second later, the same period's last second is 365 days and one second old.
+      const pastLimit = computeSearchPeriod({ requestInstant: at('2026-12-20T05:00:00Z'), timeZone: NEW_YORK, periodEnd: '2025-12-19' });
+      expect(pastLimit).to.deep.equal({ refused: 'older_than_a_year' });
+    });
+
     it('refuses a period that starts after the request or after its own end, and a date that does not exist', function () {
       expect(() => computeSearchPeriod({ requestInstant, timeZone: NEW_YORK, periodStart: '2026-12-20' })).to.throw(PeriodError, /after today/);
       expect(() => computeSearchPeriod({ requestInstant, timeZone: NEW_YORK, periodStart: '2026-11-10', periodEnd: '2026-11-01' }))
