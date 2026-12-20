@@ -115,12 +115,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
   };
 });
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
+server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+  const receivedAt = Date.now();
   const { name, arguments: args } = request.params;
-  logger.debug('Tool call requested', { tool: name, args });
+  logger.debug('Tool call requested', toolRegistry.logsArguments(name) ? { tool: name, args } : { tool: name });
 
   try {
-    const result = await toolRegistry.executeTool(name, args, server.sessionId);
+    const result = await toolRegistry.executeTool(name, args, server.sessionId, { signal: extra?.signal, receivedAt });
     
     return {
       content: [
@@ -149,7 +150,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function main() {
   // This will exit(1) if token validation fails
   const { userContext } = await validateEnvironment();
-  
+
+  // Email import is for a parent's own token in this interactive server only; the system
+  // token never gets its tools.
+  if (userContext.userId !== 'system') {
+    await toolRegistry.registerEmailImportTools();
+  }
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   

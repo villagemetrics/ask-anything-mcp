@@ -383,6 +383,27 @@ export class VMApiClient {
     }
   }
 
+  /**
+   * One request to an email import route (src/emailImport/importApi.js owns the paths, the
+   * retries and the meaning of each answer). Resolves with the status, body and headers of
+   * any HTTP answer, refusals included; rejects only when no answer came. Nothing about the
+   * request or the answer is logged beyond the path and status.
+   */
+  async postEmailImport(path, body, { timeout, signal } = {}) {
+    const response = await this.client.post(path, body, { timeout, signal, validateStatus: () => true });
+    return { status: response.status, data: response.data, headers: response.headers };
+  }
+
+  /**
+   * The village rows of a child exactly as the API returns them, for callers that apply the
+   * membership rule themselves. Unlike getVillageMembers, a missing child is an error.
+   */
+  async getVillageRows(childId, { timeout, signal } = {}) {
+    const response = await this.client.get(`/v1/children/${childId}/village`, { timeout, signal });
+    if (!Array.isArray(response.data?.village)) throw new Error('The village read returned no member list');
+    return response.data.village;
+  }
+
   async submitProductFeedback(feedbackText, source = 'ask-anything') {
     try {
       const response = await this.client.post('/v1/product-feedback', {

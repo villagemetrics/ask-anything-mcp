@@ -1,6 +1,6 @@
 {
   "name": "@villagemetrics-public/ask-anything-mcp",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Model Context Protocol server for Village Metrics behavioral tracking data access",
   "repository": {
     "type": "git",
@@ -26,6 +26,7 @@
     "start": "node src/index.js",
     "test": "mocha test/**/*.test.js --timeout 30000 --require ./test/setup.cjs",
     "test:manual": "node test/manual-test.js",
+    "test:email-import-live": "mocha test/live/emailImportLiveApi.js --timeout 180000 --require ./test/setup.cjs --exit",
     "dev": "VM_LOG_LEVEL=debug node src/index.js"
   },
   "dependencies": {
