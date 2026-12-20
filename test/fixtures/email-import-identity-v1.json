@@ -1,0 +1,353 @@
+{
+  "description": "Frozen v1 identity vectors for Email Journal Import, shared byte for byte by the API and ask-anything-mcp. A key is SHA-256 over an ASCII prefix (vm-email-v1 exact, vm-email-near-v1 near) followed by the child ID and the normalized fields, each as a four-byte big-endian byte count then UTF-8. An entry ID is journal_entry_ plus the UUIDv5 of the 64-hex key in the importEntry namespace. A contact ID is the UUIDv5, in the contact namespace, of the length-prefixed child ID and normalized address. Never edit an expected value: stored locators cannot be rehashed.",
+  "version": 1,
+  "prefixes": {
+    "exact": "vm-email-v1",
+    "near": "vm-email-near-v1"
+  },
+  "namespaces": {
+    "importEntry": "40d1f743-2aaf-4427-967d-bb047acdc459",
+    "contact": "141fbb1e-3018-4b75-a7b8-5fb7201746d5"
+  },
+  "subjects": [
+    {
+      "name": "plain",
+      "subject": "Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "irregular spacing",
+      "subject": "  Maya's   day\t\u2013  Tuesday \n",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "decomposed accents become NFC",
+      "subject": "Cafe\u0301 visit \u2014 re\u0301sume\u0301",
+      "normalized": "Caf\u00e9 visit \u2014 r\u00e9sum\u00e9"
+    },
+    {
+      "name": "bracketed tag",
+      "subject": "[EXTERNAL] Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "bracketed tag without a space",
+      "subject": "[EXTERNAL]Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "stacked tags",
+      "subject": "[EXT] [EXTERNAL] Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "asterisk tag with no following space",
+      "subject": "**EXTERNAL**Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "asterisk tag with inner words",
+      "subject": "*** External Email *** Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "caution prefix and dash",
+      "subject": "CAUTION: External Email - Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "parenthesized tag",
+      "subject": "(EXT) Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "bare tag with colon",
+      "subject": "External: Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "bare tag with pipe",
+      "subject": "EXTERNAL | Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "bare tag with double pipe",
+      "subject": "EXT || Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "leading symbols before a tag",
+      "subject": "\u26a0\ufe0f [EXTERNAL SENDER] Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "warning with external message",
+      "subject": "[WARNING - EXTERNAL MESSAGE] Maya's day \u2013 Tuesday",
+      "normalized": "Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "genuine leading External is removed too",
+      "subject": "External speaker visit",
+      "normalized": "speaker visit"
+    },
+    {
+      "name": "all-tag subject",
+      "subject": "[EXTERNAL]",
+      "normalized": ""
+    },
+    {
+      "name": "all-tag bare subject",
+      "subject": "EXTERNAL:",
+      "normalized": ""
+    },
+    {
+      "name": "absent subject",
+      "subject": "",
+      "normalized": ""
+    },
+    {
+      "name": "word starting with ext is kept",
+      "subject": "Extension request",
+      "normalized": "Extension request"
+    },
+    {
+      "name": "externally is kept",
+      "subject": "externally funded trip",
+      "normalized": "externally funded trip"
+    },
+    {
+      "name": "tag after a reply prefix is kept",
+      "subject": "Re: [EXTERNAL] Maya's day \u2013 Tuesday",
+      "normalized": "Re: [EXTERNAL] Maya's day \u2013 Tuesday"
+    },
+    {
+      "name": "tag at the end is kept",
+      "subject": "Maya's day \u2013 Tuesday [EXTERNAL]",
+      "normalized": "Maya's day \u2013 Tuesday [EXTERNAL]"
+    },
+    {
+      "name": "other bracketed word is kept",
+      "subject": "[SPAM] Maya's day \u2013 Tuesday",
+      "normalized": "[SPAM] Maya's day \u2013 Tuesday"
+    }
+  ],
+  "nearKeys": [
+    {
+      "name": "untagged copy",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": " Teacher@Lincoln-Elementary.ORG ",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "Maya's day \u2013 Tuesday",
+      "normalizedSubject": "Maya's day \u2013 Tuesday",
+      "arrivedAt": "2026-12-01T15:04:31Z",
+      "arrivalMinute": "2026-12-01T15:04Z",
+      "nearKey": "5301cea0eedab4f2076e07bcd96999207ad480597c98ca75a31140f2892b769b",
+      "windowNearKeys": [
+        "14c89ae23eb255e4a03451c920a17b1c3c4e69fde8cd74780060b4836b6f19b1",
+        "9f1cfb87156a44c5f30afe5bc43472c109fc7e1cfdb3f2146d22b5297ee491fd",
+        "5301cea0eedab4f2076e07bcd96999207ad480597c98ca75a31140f2892b769b",
+        "3663064a8373282fdb6397c3b10be3390c682e6fee174884699d6c11b33d3939",
+        "4250189eb90624bade46a920fe54ca3a799168219cfda18e6b4b3cbb563ec56d"
+      ],
+      "journalEntryId": "journal_entry_f1d97a31-5bc4-5cbb-bafe-b06e955a0969"
+    },
+    {
+      "name": "tagged copy arriving in the next minute",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "[EXTERNAL]  Maya's day \u2013  Tuesday",
+      "normalizedSubject": "Maya's day \u2013 Tuesday",
+      "arrivedAt": "2026-12-01T15:05:02Z",
+      "arrivalMinute": "2026-12-01T15:05Z",
+      "nearKey": "3663064a8373282fdb6397c3b10be3390c682e6fee174884699d6c11b33d3939",
+      "windowNearKeys": [
+        "9f1cfb87156a44c5f30afe5bc43472c109fc7e1cfdb3f2146d22b5297ee491fd",
+        "5301cea0eedab4f2076e07bcd96999207ad480597c98ca75a31140f2892b769b",
+        "3663064a8373282fdb6397c3b10be3390c682e6fee174884699d6c11b33d3939",
+        "4250189eb90624bade46a920fe54ca3a799168219cfda18e6b4b3cbb563ec56d",
+        "ea65f8245e2e1c9c5f10acc6b6be0f27a5c721d2c4c3e4d0211b6d59185f6089"
+      ],
+      "journalEntryId": "journal_entry_520acef9-2f12-5fa8-ad42-b9b24a009415"
+    },
+    {
+      "name": "same subject three minutes later is another email",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "Maya's day \u2013 Tuesday",
+      "normalizedSubject": "Maya's day \u2013 Tuesday",
+      "arrivedAt": "2026-12-01T15:07:00Z",
+      "arrivalMinute": "2026-12-01T15:07Z",
+      "nearKey": "ea65f8245e2e1c9c5f10acc6b6be0f27a5c721d2c4c3e4d0211b6d59185f6089",
+      "windowNearKeys": [
+        "3663064a8373282fdb6397c3b10be3390c682e6fee174884699d6c11b33d3939",
+        "4250189eb90624bade46a920fe54ca3a799168219cfda18e6b4b3cbb563ec56d",
+        "ea65f8245e2e1c9c5f10acc6b6be0f27a5c721d2c4c3e4d0211b6d59185f6089",
+        "1f0b0a7bc4b9fa99ec327dee2227d54565fc3b6199a32eaaefd5e5fc5eaacc18",
+        "4d021c1db5770795f3715455e52e16e03d6e5054b9883202eb4966120403f7a4"
+      ],
+      "journalEntryId": "journal_entry_c5027fc2-134b-5c9b-81f3-85fc08efc786"
+    },
+    {
+      "name": "minute boundary across a year",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "Maya's day \u2013 Tuesday",
+      "normalizedSubject": "Maya's day \u2013 Tuesday",
+      "arrivedAt": "2026-12-31T23:59:59Z",
+      "arrivalMinute": "2026-12-31T23:59Z",
+      "nearKey": "44788dd848b25014d748207629b79725486587932b13a3f76c2a80ee127f57d6",
+      "windowNearKeys": [
+        "506867a6042ad551baa55a19cbbc6ca85d4a4da579f6bcf6e52bf0d6c4f25740",
+        "53afb457e91057a672297023891212b7313362cec36ccd5f73204c1d6a7f65c9",
+        "44788dd848b25014d748207629b79725486587932b13a3f76c2a80ee127f57d6",
+        "bd87aa515fd9c30c458e9fbe2d0ccea349d3a93aa4460fa305cd10c28e980e96",
+        "31c96f64dabdf5bf41cdfb50dbc2462d8d5a989c54e0a55eae1cdaaa4497ee02"
+      ],
+      "journalEntryId": "journal_entry_e6556f10-5cb2-5e53-8565-194db550f0b5"
+    },
+    {
+      "name": "fractional seconds stay in their minute",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "Maya's day \u2013 Tuesday",
+      "normalizedSubject": "Maya's day \u2013 Tuesday",
+      "arrivedAt": "2026-06-15T08:00:00.999Z",
+      "arrivalMinute": "2026-06-15T08:00Z",
+      "nearKey": "032a3f604d9992bcd87cd9783a337fcd08862edd9b5098326f72b16bf8a894a9",
+      "windowNearKeys": [
+        "75ac00d3154b73ba0c83ed7ac8f879c40f17e75f6866183724015c40d9b256a9",
+        "86fe52fe03a08da4c93a3dc25d4fc1ef82d40286fba6427c600074061da89d91",
+        "032a3f604d9992bcd87cd9783a337fcd08862edd9b5098326f72b16bf8a894a9",
+        "71e23092f9fb28008ac22abc403e7210a1cafeaa87d67dbdb16d097c44cc3a1a",
+        "341868684851bf91737b167b102a67595f7032d2a8f633720be0b4471083cf0f"
+      ],
+      "journalEntryId": "journal_entry_2a1c3292-a2d9-521f-aed1-09a0be7a5e16"
+    },
+    {
+      "name": "absent subject",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "",
+      "normalizedSubject": "",
+      "arrivedAt": "2026-12-01T15:04:00Z",
+      "arrivalMinute": "2026-12-01T15:04Z",
+      "nearKey": "0f5af6e32c26721d44e27bf5abae379ea393479d8b7df8ff25d8273d06275558",
+      "windowNearKeys": [
+        "dc13a4e724557e8efc8d3666aeb616d4bc4354d688f62691267390529ac6d497",
+        "1e9a737a09f15d7264ff213cba1109987cd23beaa5ba2992d09dbbd91153d92c",
+        "0f5af6e32c26721d44e27bf5abae379ea393479d8b7df8ff25d8273d06275558",
+        "2e667bc3c9a1388d005636a8750a6207b1b3b2ac7de9b3ba9747f4ccd67f98a9",
+        "e4b8f4c0e041b6dcb5e10a4df9de158fe0f939ab3c17944b583fe8df97ecfd0b"
+      ],
+      "journalEntryId": "journal_entry_a0e37294-c295-57e8-aa50-64bef6875f0a"
+    },
+    {
+      "name": "non-ASCII subject and address",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "Jos\u00c9@Escuela.example",
+      "normalizedSenderAddress": "jos\u00e9@escuela.example",
+      "subject": "Cafe\u0301 visit \u2014 re\u0301sume\u0301",
+      "normalizedSubject": "Caf\u00e9 visit \u2014 r\u00e9sum\u00e9",
+      "arrivedAt": "2026-03-09T12:30:15Z",
+      "arrivalMinute": "2026-03-09T12:30Z",
+      "nearKey": "9447a761c3d7b89d72230a3e29cbd1b10687d1ea59603e70ec608f9d3c81fc7d",
+      "windowNearKeys": [
+        "1cf3bf10ca21ad7a6e54a31153a63fcc440f5912564a9175f1e479991bc06873",
+        "0e2aeae7f8fb8c53301b6043dd1e6ca3aa97edea97affa272c8906fec5d3bc1d",
+        "9447a761c3d7b89d72230a3e29cbd1b10687d1ea59603e70ec608f9d3c81fc7d",
+        "d3d23c45da0ca0d5559205ae14e0caad55c5e57c38f4d16b2f317e37fddd3b4f",
+        "b34556b9729dbe11d0dfe5c31bb02314cf4f2e69d203d249e69bb5b639b8d6ae"
+      ],
+      "journalEntryId": "journal_entry_f2901850-c6e2-55ea-b220-7958cc24178c"
+    },
+    {
+      "name": "same email for another child",
+      "childId": "de000000-0000-0000-0000-000000000003",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "subject": "Maya's day \u2013 Tuesday",
+      "normalizedSubject": "Maya's day \u2013 Tuesday",
+      "arrivedAt": "2026-12-01T15:04:31Z",
+      "arrivalMinute": "2026-12-01T15:04Z",
+      "nearKey": "bd46284933544cf99c941ec490a6fa654d6ac1830984172885d49aa2f812fedb",
+      "windowNearKeys": [
+        "d9a39eae89dffedcd94490d929d016d9701cd2ba90353e8bd5b682663071c36e",
+        "dc4302a269bae17ff1a5570f3de1de2c77957047ae31e4b187b24a40ce450456",
+        "bd46284933544cf99c941ec490a6fa654d6ac1830984172885d49aa2f812fedb",
+        "e80d4af1d5720073ecad3e97d5d852a31f0bfb206f51e624babd7c71c2fbbdc7",
+        "25b81f0e93e83ed15776fdbd4838cbf5038131246a86b7fc3b9bd58de89e063c"
+      ],
+      "journalEntryId": "journal_entry_21b4b9b6-ff6a-5b74-b6aa-b18fc6a77c7e"
+    }
+  ],
+  "exactKeys": [
+    {
+      "name": "angle brackets",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "messageId": "<CAF=abc123XYZ@mail.gmail.com>",
+      "normalizedMessageId": "CAF=abc123XYZ@mail.gmail.com",
+      "exactKey": "afa24276771cbb308ab16618227a2450a9b7d4a9a7adfe0e4b45c14d29ecd468",
+      "journalEntryId": "journal_entry_36b80380-94a2-59d9-9fb4-a323f0a31171"
+    },
+    {
+      "name": "header syntax",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "messageId": "Message-ID:  <CAF=abc123XYZ@mail.gmail.com> ",
+      "normalizedMessageId": "CAF=abc123XYZ@mail.gmail.com",
+      "exactKey": "afa24276771cbb308ab16618227a2450a9b7d4a9a7adfe0e4b45c14d29ecd468",
+      "journalEntryId": "journal_entry_36b80380-94a2-59d9-9fb4-a323f0a31171"
+    },
+    {
+      "name": "bare value",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "messageId": "CAF=abc123XYZ@mail.gmail.com",
+      "normalizedMessageId": "CAF=abc123XYZ@mail.gmail.com",
+      "exactKey": "afa24276771cbb308ab16618227a2450a9b7d4a9a7adfe0e4b45c14d29ecd468",
+      "journalEntryId": "journal_entry_36b80380-94a2-59d9-9fb4-a323f0a31171"
+    },
+    {
+      "name": "case is preserved",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "messageId": "<caf=ABC123xyz@mail.gmail.com>",
+      "normalizedMessageId": "caf=ABC123xyz@mail.gmail.com",
+      "exactKey": "1d917d1f57e9ed161d37823f08d64a04187366358b1d40f6cb689544421ef417",
+      "journalEntryId": "journal_entry_b4453938-5361-5f66-9f5d-2f581ba98ce2"
+    },
+    {
+      "name": "same message for another child",
+      "childId": "de000000-0000-0000-0000-000000000003",
+      "messageId": "<CAF=abc123XYZ@mail.gmail.com>",
+      "normalizedMessageId": "CAF=abc123XYZ@mail.gmail.com",
+      "exactKey": "86d49bb26682d49ed21f339f72b3f3ca0b235a83fca3c23aa84abf876b49786e",
+      "journalEntryId": "journal_entry_6ba265cc-0844-58a3-8ace-7f3515d18b4e"
+    }
+  ],
+  "contacts": [
+    {
+      "name": "school sender",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": " Teacher@Lincoln-Elementary.ORG ",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "contactId": "bb949a6b-bfa8-5f70-aabe-af9113c28c45"
+    },
+    {
+      "name": "same sender for another child",
+      "childId": "de000000-0000-0000-0000-000000000003",
+      "senderAddress": "teacher@lincoln-elementary.org",
+      "normalizedSenderAddress": "teacher@lincoln-elementary.org",
+      "contactId": "bc2a1b3e-0fb3-5570-a6e2-3bd6714fba23"
+    },
+    {
+      "name": "non-ASCII address",
+      "childId": "de000000-0000-0000-0000-000000000002",
+      "senderAddress": "Jos\u00c9@Escuela.example",
+      "normalizedSenderAddress": "jos\u00e9@escuela.example",
+      "contactId": "7645a031-9ff4-5668-b9b0-c7c63ee353cd"
+    }
+  ]
+}
