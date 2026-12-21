@@ -72,7 +72,7 @@ describe('Hosted tools: the HTTP boundary', function () {
   });
 
   it('answers a credential that is not an access credential with invalid_token and never sends it to the API', async function () {
-    for (const authorization of ['Bearer nonsense', `Bearer vmc_rt_${'a'.repeat(43)}`, `Bearer vmc_dt_${'a'.repeat(43)}`, `Basic ${ACCESS_TOKEN}`, 'Bearer', `Bearer ${ACCESS_TOKEN} extra`]) {
+    for (const authorization of ['Bearer nonsense', 'Bearer vm_mcp_a1b2_c3d4_e5f6_g7h8', `Bearer vmc_rt_${'a'.repeat(43)}`, `Bearer vmc_dt_${'a'.repeat(43)}`, `Basic ${ACCESS_TOKEN}`, 'Bearer', `Bearer ${ACCESS_TOKEN} extra`]) {
       const response = await handle(albEvent('POST', rpc('tools/list'), { authorization }));
       expect(response.statusCode, authorization).to.equal(401);
       expect(header(response, 'www-authenticate')).to.equal(`Bearer resource_metadata="${METADATA}", error="invalid_token"`);

@@ -10,9 +10,9 @@ const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 describe('Published package', function() {
   this.timeout(30000);
 
-  // A bin target packed without its exec bit installs that way globally, and npx then
-  // fails with "Permission denied" (Claude Desktop shows "Server disconnected"). In CI the
-  // packed mode comes from the git index, so this guards the tracked file mode.
+  // A bin target packed without its exec bit fails with "Permission denied" instead of telling
+  // the person running it how to connect Claude. In CI the packed mode comes from the git
+  // index, so this guards the tracked file mode.
   it('ships every bin target executable, and the email import rules file', function() {
     const { bin } = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf-8'));
     const [packed] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], {
@@ -28,7 +28,7 @@ describe('Published package', function() {
       expect(modes[path] & 0o111, `${path} is not executable in the tarball`).to.not.equal(0);
     }
     // The email import tools read their descriptions and rules from this text file at
-    // registration, so a tarball without it starts no server for a parent's token.
+    // registration, so they cannot be offered without it.
     expect(modes, 'the email import rules file is missing from the tarball').to.have.property('src/emailImport/workflowRules.txt');
   });
 });

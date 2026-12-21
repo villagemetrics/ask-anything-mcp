@@ -4,8 +4,7 @@
 //   const lindsey = await local.registerUser();
 //   const childId = await local.createChild(lindsey, 'Maya Thompson', 'Maya');
 //   await local.joinVillage(lindsey, childId, sam, 'parentGuardian');
-//   await local.giveToken(lindsey);                // lindsey.mcpToken, changes switch on
-//   const https = await local.serveHttps();        // { url, certificatePath } for the stdio server
+//   const https = await local.serveHttps();        // { url, certificatePath } for the hosted function
 //   await local.stop();
 //
 // The live suites use it to run the import tools against a branch of the API before that
@@ -45,14 +44,8 @@ export async function startLocalApi() {
     if (response.status !== status) throw new Error(`Expected ${status}, got ${response.status}: ${JSON.stringify(response.body)}`);
     return response.body;
   };
-  const setSwitch = async (user, allowChanges) => {
-    const current = ok(await as(user, request(server).get('/v1/mcp/token')));
-    return ok(await as(user, request(server).patch('/v1/mcp/token/changes'))
-      .send({ allowChanges, permissionVersion: current.permissionVersion }));
-  };
-
   return {
-    apiRequire, request, server, s3Utils, as, ok, setGate, setSwitch,
+    apiRequire, request, server, s3Utils, as, ok, setGate,
     baseUrl: `http://127.0.0.1:${server.address().port}`,
 
     registerUser: () => authHelpers.createFullyRegisteredUser(server),
@@ -71,12 +64,6 @@ export async function startLocalApi() {
       await authHelpers.acceptVillageInvite(server, childId, invite, user.authToken);
     },
 
-    /** A personal MCP token with its changes switch on. Only a parent or guardian can have one. */
-    async giveToken(user) {
-      user.mcpToken = ok(await as(user, request(server).post('/v1/mcp/token')).send({ expirationDays: 90, consentAccepted: true })).token;
-      await setSwitch(user, true);
-    },
-
     eraseChild: (parent, childId) => as(parent, request(server).delete(`/v1/children/${childId}`)),
 
     /** The child's stored journal entries. */
@@ -87,8 +74,8 @@ export async function startLocalApi() {
     },
 
     /**
-     * Serves the same API over HTTPS behind a certificate made for this run, because the MCP
-     * server refuses any other scheme. `observe(request, body)` sees each request it carries.
+     * Serves the same API over HTTPS behind a certificate made for this run, because the tools'
+     * API client refuses any other scheme. `observe(request, body)` sees each request it carries.
      * `intercept(request)` may answer a request itself, with `{ status, body, headers }`, in
      * place of the API: the way to give the server a failure the real API will not produce on demand.
      * It may be async: the request waits for it, which is how a test changes something between

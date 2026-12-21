@@ -12,8 +12,8 @@
  * authorizes every check and every addition itself.
  *
  * Registered only by the hosted function (hosted/src/toolServer.js), for one request's
- * approval. The stdio server, the library and the schema-only modes never load this module's
- * tools or its rules file.
+ * approval. The library and the schema-only modes never load this module's tools or its
+ * rules file.
  */
 
 import { VMApiClient } from '../clients/vmApiClient.js';

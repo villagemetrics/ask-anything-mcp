@@ -30,9 +30,10 @@ import { hostedLive, TABLE } from './hostedLiveHarness.js';
 
 const ENDED = 'This VillageMetrics connection has ended. Choose Connect again in Claude.';
 const NO_CHILD = 'No child selected. Please use the "select_child" tool first.';
+const PACKAGE_TOOLS = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }).getToolDefinitions();
 const ERAS = [['legacy', 'the earlier protocol'], ['auto', 'the 2026-07-28 protocol']];
 // Anything that would send a parent to their own computer to fix the connection.
-const DEVICE_INSTRUCTION = /\b(install|reinstall|npx|npm|restart|upgrade|new version|update available|VM_MCP_TOKEN|MCP token|config(uration)? file)\b/i;
+const DEVICE_INSTRUCTION = /\b(install|reinstall|npx|npm|restart|upgrade|new version|update available|VM_MCP_TOKEN|MCP token|config(uration)? file|reconfigur\w*|update (the|your|to))\b/i;
 
 describe('Hosted tools against the real API', function () {
   this.timeout(180000);
@@ -71,24 +72,6 @@ describe('Hosted tools against the real API', function () {
   const challenge = response => header(response, 'www-authenticate');
   const CHALLENGE = () => `Bearer resource_metadata="${config.resourceMetadataUrl}"`;
 
-  // The tools as the installed server ran them for one person's token, on the same API.
-  function installedTools(user) {
-    const sessions = new SessionManager();
-    const registry = new ToolRegistry(sessions, null, { tokenType: 'mcp', mcpToken: user.mcpToken, httpsAgent: agent }, {});
-    const sessionId = sessions.createSession(user.userId);
-    return {
-      definitions: () => registry.getToolDefinitions(),
-      async call(name, args = {}) {
-        try {
-          const result = await registry.executeTool(name, args, sessionId, { receivedAt: Date.now() });
-          return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
-        } catch (error) {
-          return `Error: ${error.message}`;
-        }
-      }
-    };
-  }
-
   const pointerKey = connectionId => ({ partition: `connection#${connectionId}`, item: 'selection' });
   const selectionKey = (childId, connectionId) => ({ partition: `child#${childId}`, item: `connection#${connectionId}#selection` });
   const stored = Key => live.stored(Key);
@@ -118,9 +101,15 @@ describe('Hosted tools against the real API', function () {
     );
   }
 
-  // The analysis worker does not run here either: one overview analysis is written as it would be.
+  // The analysis worker does not run here either: what it would write for Noah is written here.
   const NOAH_AVERAGE = 3.17;
-  async function addOverviewAnalysis(childId) {
+  async function addAnalysis(childId) {
+    await api.apiRequire('./utils/s3Utils').putJsonObject(
+      `analysis-results/children/${childId}/date-range-metadata.json`,
+      { recentDailyActivity: { endDate: `${today}T00:00:00Z`, dailyEntries: [{ date: today, journalEntryCount: 1 }] },
+        dateRanges: { 0: { type: 'last_7_days', valid: true, dataQuality: { journalEntryCount: 1, daysWithEntries: 1, coveragePercent: 14.3 } } }, isTestData: true },
+      true
+    );
     await api.apiRequire('./utils/s3Utils').putJsonObject(
       `analysis-results/children/${childId}/last_30_days/users/village/overview/analysis.json`,
       { analysisData: { overallBehavior: { averageScore: NOAH_AVERAGE, previousPeriodScore: 2.9, scoreChange: 0.27, daysWithData: 11 },
@@ -153,7 +142,7 @@ describe('Hosted tools against the real API', function () {
       addJournalEntry(lindsey, mayaId, MAYA_NOTE),
       addJournalEntry(sam, noahId, NOAH_NOTE)
     ]);
-    await Promise.all([addFeedEntry(lindsey, mayaId, mayaEntryId, MAYA_NOTE), addFeedEntry(sam, noahId, noahEntryId, NOAH_NOTE), addOverviewAnalysis(noahId)]);
+    await Promise.all([addFeedEntry(lindsey, mayaId, mayaEntryId, MAYA_NOTE), addFeedEntry(sam, noahId, noahEntryId, NOAH_NOTE), addAnalysis(noahId)]);
   });
 
   beforeEach(function () {
@@ -213,29 +202,26 @@ describe('Hosted tools against the real API', function () {
 
     before(async function () {
       [lindseys, sams] = await Promise.all([connect(lindsey), connect(sam)]);
-      await api.giveToken(sam);
     });
 
     for (const [mode, protocol] of ERAS) {
-      it(`gives every tool's answer as the installed server gave it, on ${protocol}`, async function () {
-        // A selection belongs to the approval, so the one the other protocol's run made is cleared:
-        // the installed tools begin each run with none.
+      it(`answers every tool from real data, inside the size limit, on ${protocol}`, async function () {
+        // A selection belongs to the approval, so the one the other protocol's run made is cleared.
         await documents.send(new DeleteCommand({ TableName: TABLE, Key: pointerKey(await connectionIdOf(sam)) }));
         const hosted = await claude(sams, mode);
-        const installed = installedTools(sam);
-        // Email import is offered by the hosted tools only; everything else is offered unchanged.
+        // The package's own tools, unchanged, and email import after them.
         const offered = await hosted.tools();
-        expect(offered.filter(tool => !EMAIL_IMPORT_TOOL_NAMES.includes(tool.name))).to.deep.equal(installed.definitions());
+        expect(offered.filter(tool => !EMAIL_IMPORT_TOOL_NAMES.includes(tool.name))).to.deep.equal(PACKAGE_TOOLS);
         expect(offered.map(tool => tool.name).filter(name => EMAIL_IMPORT_TOOL_NAMES.includes(name))).to.deep.equal(EMAIL_IMPORT_TOOL_NAMES);
         expect(JSON.stringify(await hosted.tools())).to.not.match(DEVICE_INSTRUCTION);
 
         const month = { timeRange: 'last_30_days' };
         const requests = [
           ['list_children', {}],
-          ['get_date_range_metadata', {}],                // before a child is selected
+          ['get_date_range_metadata', {}, 'no_child_yet'],
           ['select_child', { childName: 'Noah' }],
           ['list_village_members', {}],
-          ['list_village_members', { includeInvitationDetails: true }],
+          ['list_village_members', { includeInvitationDetails: true }, 'village_with_invitations'],
           ['get_behavior_scores', { date: today }],
           ['get_date_range_metadata', {}],
           ['list_journal_entries', { timeRange: 'last_7_days' }],
@@ -251,7 +237,7 @@ describe('Hosted tools against the real API', function () {
           ['get_hashtag_analysis', { hashtagType: 'Emotion', ...month }],
           ['get_product_help', { section: 'ai-tools-integration' }],
           ['get_version_info', {}],
-          ['select_child', { childName: 'Nobody By This Name' }]
+          ['select_child', { childName: 'Nobody By This Name' }, 'no_such_child']
         ];
         const answers = {};
         for (const [name, args, label = name] of requests) {
@@ -263,8 +249,9 @@ describe('Hosted tools against the real API', function () {
             if (!(error instanceof ToolError)) throw error;
             fromHosted = error.message;
           }
-          expect(fromHosted, `${name} ${JSON.stringify(args)}`).to.equal(await installed.call(name, args));
-          answers[label] ??= fromHosted;
+          answers[label] = fromHosted;
+          // Only the two calls made to be refused are refused.
+          if (!['no_child_yet', 'no_such_child'].includes(label)) expect(fromHosted, label).to.not.match(/^Error|Access denied/);
           // The complete response as the load balancer receives it stays inside its limit.
           expect(logged).to.have.length(1);
           expect(logged[0]).to.include({ status: 200, tool: name, era: mode === 'legacy' ? 'legacy' : 'modern' });
@@ -273,10 +260,15 @@ describe('Hosted tools against the real API', function () {
           // documentation site, so the article as it will be published is checked below.
           if (name !== 'get_product_help') expect(fromHosted, name).to.not.match(DEVICE_INSTRUCTION);
         }
-        // The answers are about real data, not two matching refusals.
+        // The answers are about real data.
         expect(JSON.parse(answers.list_children).children.map(child => child.fullName)).to.deep.equal(['Noah Rivera']);
         expect(answers.list_journal_entries).to.include(NOAH_NOTE).and.include(noahEntryId);
+        expect(answers.search_journal_entries).to.be.a('string').and.not.be.empty;
         expect(answers.get_journal_entry).to.include(NOAH_NOTE);
+        expect(answers.get_journal_entry_analysis).to.include(noahEntryId);
+        expect(answers.no_child_yet).to.equal(`Error: ${NO_CHILD}`);
+        expect(answers.no_such_child).to.match(/^Error: Child "Nobody By This Name" not found/);
+        expect(JSON.parse(answers.get_date_range_metadata).availablePeriods.last_7_days.journalEntryCount).to.equal(1);
         expect(answers.missing_entry).to.include('Journal entry not found');
         expect(JSON.parse(answers.get_overview_analysis).overallBehavior).to.include({ averageScore: NOAH_AVERAGE, daysWithData: 11 });
         expect(JSON.parse(answers.get_overview_analysis).behaviorByDayOfWeek).to.deep.equal([{ day: 'Monday', score: 3.4 }, { day: 'Tuesday', score: 2.8 }]);
@@ -290,20 +282,23 @@ describe('Hosted tools against the real API', function () {
       });
     }
 
-    it('tells a parent to add one address in Claude, and nothing to install, in the help article the help tool serves', function () {
+    it('tells a parent to add one address in Claude, sign in and approve, and nothing to install, in the help article the help tool serves', function () {
       const docs = process.env.VM_PRODUCT_DOCS_CHECKOUT || `${process.env.VM_API_CHECKOUT}/../product-docs`;
       const article = readFileSync(`${docs}/docs/ai-tools-integration.md`, 'utf8');
       expect(article).to.not.match(DEVICE_INSTRUCTION);
       expect(article).to.not.match(/vm_mcp_|access token|generate a token/i);
       expect(article).to.include('https://connect.villagemetrics.com/mcp');
+      expect(article).to.include('Sign in to Village Metrics').and.include('Choose **Allow**');
+      // ChatGPT is not available yet, and nothing says it never will be (AC-TELL-03).
+      expect(article).to.include("**ChatGPT** isn't available yet").and.not.match(/ChatGPT[^.]*\b(never|won't|will not)\b/i);
       // A parent who uses both adds it once, on claude.ai.
       expect(article).to.include('Claude Code can add the same address').and.include('add the address on claude.ai only');
     });
 
-    it('shows Claude nothing more about the people in a village than the installed tools did', async function () {
+    it('shows Claude nothing more about the people in a village than names and roles', async function () {
       const hosted = JSON.parse(await ask(sams, 'list_village_members', { includeInvitationDetails: true }));
       expect(hosted.members.map(member => member.role).sort()).to.deep.equal(['parentGuardian', 'therapistAba']);
-      // Names and roles, as before. No contact address of anyone, at any depth.
+      // No contact address of anyone, at any depth.
       expect(JSON.stringify(hosted)).to.not.include(lindsey.email).and.not.include(sam.email).and.not.match(/@test\.com/);
     });
 

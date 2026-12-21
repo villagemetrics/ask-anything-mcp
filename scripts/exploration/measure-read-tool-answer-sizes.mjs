@@ -5,8 +5,8 @@
 // of the question "do the tools' answers fit under the 900,000-byte limit?" for a child with a
 // lot of data. Read-only: it only runs the read tools (journal search is a read made by POST).
 //
-//   export VM_API_BASE_URL=https://api-dev.villagemetrics.com VM_MCP_TOKEN=<development token>
-//   node scripts/exploration/measure-read-tool-answer-sizes.mjs               # every child the token sees
+//   export VM_API_BASE_URL=https://api-dev.villagemetrics.com VM_AUTH_TOKEN=<a parent's development app sign-in token>
+//   node scripts/exploration/measure-read-tool-answer-sizes.mjs               # every child that parent sees
 //   node scripts/exploration/measure-read-tool-answer-sizes.mjs "Child Name"  # one child
 //
 // It prints sizes and counts only, never an answer's text.
@@ -15,8 +15,8 @@ import { SessionManager } from '../../src/session/sessionManager.js';
 import { muteToolLogs } from '../../src/utils/logger.js';
 import { MAX_MESSAGE_BYTES } from '../../hosted/src/config.js';
 
-if (!process.env.VM_MCP_TOKEN || !process.env.VM_API_BASE_URL) {
-  console.error('Set VM_API_BASE_URL and VM_MCP_TOKEN (development) first.');
+if (!process.env.VM_AUTH_TOKEN || !process.env.VM_API_BASE_URL) {
+  console.error('Set VM_API_BASE_URL and VM_AUTH_TOKEN (development) first.');
   process.exit(1);
 }
 muteToolLogs();
@@ -31,7 +31,7 @@ const HELP_SECTIONS = ['getting-started-setup', 'journal-recording-processing', 
 
 const sessions = new SessionManager();
 const sessionId = sessions.createSession('size-measurement', {});
-const registry = new ToolRegistry(sessions, null, { tokenType: 'mcp', mcpToken: process.env.VM_MCP_TOKEN }, {});
+const registry = new ToolRegistry(sessions, { tokenType: 'auth', authToken: process.env.VM_AUTH_TOKEN });
 
 // The hosted function's own arithmetic (hosted/src/toolServer.js): the answer is JSON inside the
 // HTTP body, which is a JSON string inside the Lambda response.

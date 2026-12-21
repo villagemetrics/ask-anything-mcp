@@ -44,8 +44,6 @@ async function start() {
     request => live.intercept?.(request)
   );
   live.agent = new Agent({ ca: readFileSync(served.certificatePath) });
-  // The installed tools read the API's address from the environment.
-  process.env.VM_API_BASE_URL = served.url;
   live.config = loadConfig({
     CONNECT_BASE_URL: connectSettings().baseUrl,
     VM_API_BASE_URL: served.url,

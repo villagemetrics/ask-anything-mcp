@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Claude now connects to VillageMetrics by its address: add `https://connect.villagemetrics.com/mcp` in Claude, sign in, and approve. See `QUICK_START.md`.
+- The package's command starts no server. It prints how to connect Claude and exits with an error.
+- Email import is offered only through that connection. The permission that allows it is **Let Claude make changes**, under AI Tool Access in the app.
+- `ToolRegistry` takes `(sessionManager, apiOptions, mcpOptions)`. `MCPCore` library mode and schema-only mode are unchanged.
+
+### Removed
+- Personal MCP tokens. VillageMetrics refuses every one, and nothing carries over from a setup that used one.
+- The auto-updater, `TokenValidator`, `MCPCore.initializeWithToken()`, the `./server` export, and the dependencies only they used.
+
 ## [1.7.0] - 2026-12-20
 
 ### Added

@@ -1,5 +1,4 @@
 import { expect } from 'chai';
-import { VMApiClient } from '../../src/clients/vmApiClient.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
 import { ListVillageMembersTool } from '../../src/tools/session/listVillageMembers.js';
 
@@ -11,7 +10,7 @@ describe('List Village Members Tool', function() {
     
     beforeEach(function() {
       const sessionManager = new SessionManager();
-      tool = new ListVillageMembersTool(sessionManager, { bypassApiValidation: true });
+      tool = new ListVillageMembersTool(sessionManager, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
     });
 
     it('should transform API response correctly with all member data', function() {
@@ -141,109 +140,6 @@ describe('List Village Members Tool', function() {
       const result = tool.transformVillageMembers(mockApiResponse, 'Test Child', false);
       
       expect(result.message).to.equal('Found 4 village members for Test Child. 2 accepted, 1 pending invitations, 1 expired invitations.');
-    });
-  });
-
-  // Integration test (requires real API endpoint)
-  describe('API Integration', function() {
-    this.timeout(30000);
-    let sessionManager;
-    let villageTool;
-    let sessionId;
-    let testChildId = 'b1b62071-e5f7-460e-ae78-197d20fbe022';
-    
-    before(async function() {
-      sessionManager = new SessionManager();
-      villageTool = new ListVillageMembersTool(sessionManager);
-      
-      // Create session and select child
-      sessionId = sessionManager.createSession('test-user');
-      sessionManager.setSelectedChild(sessionId, testChildId, 'Sydney Kerwin');
-    });
-
-    it('should list village members successfully', async function() {
-      const session = sessionManager.getSession(sessionId);
-      const args = { includeInvitationDetails: true };
-      
-      try {
-        const result = await villageTool.execute(args, session);
-        
-        expect(result).to.have.property('childName');
-        expect(result).to.have.property('totalMembers');
-        expect(result).to.have.property('members');
-        expect(result).to.have.property('statusSummary');
-        expect(result).to.have.property('message');
-        
-        if (result.totalMembers > 0) {
-          const member = result.members[0];
-          expect(member).to.have.property('name');
-          expect(member).to.have.property('role');
-          expect(member).to.have.property('status');
-          expect(member).to.have.property('journalEntryCount');
-        }
-      } catch (error) {
-        // If API endpoint doesn't exist yet (404), skip this test
-        if (error.message.includes('404')) {
-          this.skip();
-        } else {
-          throw error;
-        }
-      }
-    });
-
-    it('should handle includeInvitationDetails parameter', async function() {
-      const session = sessionManager.getSession(sessionId);
-      const args = { includeInvitationDetails: false };
-      
-      try {
-        const result = await villageTool.execute(args, session);
-        
-        expect(result).to.have.property('members');
-        
-        // Check that invitation details are not included when requested
-        result.members.forEach(member => {
-          expect(member).to.not.have.property('invitationDetails');
-        });
-      } catch (error) {
-        // If API endpoint doesn't exist yet (404), skip this test
-        if (error.message.includes('404')) {
-          this.skip();
-        } else {
-          throw error;
-        }
-      }
-    });
-
-    it('should require child selection', async function() {
-      const sessionWithoutChild = sessionManager.createSession('test-user-no-child');
-      const args = { includeInvitationDetails: true };
-      
-      try {
-        const session = sessionManager.getSession(sessionWithoutChild);
-        await villageTool.execute(args, session);
-        throw new Error('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('child');
-      }
-    });
-
-    it('should handle default parameters correctly', async function() {
-      const session = sessionManager.getSession(sessionId);
-      const args = {}; // No parameters - should use defaults
-      
-      try {
-        const result = await villageTool.execute(args, session);
-        
-        expect(result).to.have.property('members');
-        // Default should include invitation details
-      } catch (error) {
-        // If API endpoint doesn't exist yet (404), skip this test
-        if (error.message.includes('404')) {
-          this.skip();
-        } else {
-          throw error;
-        }
-      }
     });
   });
 });

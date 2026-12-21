@@ -135,9 +135,9 @@ describe('Bounded proactive journal search envelope', function () {
     for (const field of ['executionContract', 'maxProviderAttempts', 'paidRequest', 'forceBypassCache']) {
       assert(!advertised.includes(field), field);
     }
-    const unbounded = new ToolRegistry(new SessionManager(), null, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }, {});
+    const unbounded = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }, {});
     assert.equal(unbounded.toolInstances.searchJournals.boundedExecution, false);
-    const bounded = new ToolRegistry(new SessionManager(), null, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }, { boundedSearchExecution: true });
+    const bounded = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }, { boundedSearchExecution: true });
     assert.equal(bounded.toolInstances.searchJournals.boundedExecution, true);
   });
 

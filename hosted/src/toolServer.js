@@ -1,4 +1,4 @@
-// The MCP server for one request: the same tool core the installed server ran, bound to this
+// The MCP server for one request: the package's tool core, bound to this
 // request's approval and its short-lived API credential. The 2026-07-28 handler and the earlier
 // protocol's transport both get their server from this one factory.
 //
@@ -42,8 +42,7 @@ export function createToolServer({ config, selectionStore, importRows, httpsAgen
   };
   const sessions = new HostedSessionManager({ connectionId: grant.connectionId, selectionStore, apiClient: new VMApiClient(apiOptions) });
   const sessionId = sessions.open();
-  // No auto-updater: nothing here is installed on anyone's computer.
-  const registry = new ToolRegistry(sessions, null, apiOptions, {}, null);
+  const registry = new ToolRegistry(sessions, apiOptions);
   // Email import, for this request's approval: its arguments carry email content and are never logged.
   registry.addEmailImportTools(createEmailImportTools(sessions, registry.apiOptions, { rows: importRows, grant }));
 

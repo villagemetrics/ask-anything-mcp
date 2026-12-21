@@ -8,7 +8,7 @@ describe('GetJournalEntryTool Unit Tests', function() {
     const sessionId = sessionManager.createSession('test-user');
     sessionManager.setSelectedChild(sessionId, 'test-child-id', 'Test Child');
 
-    const getJournalEntryTool = new GetJournalEntryTool(sessionManager);
+    const getJournalEntryTool = new GetJournalEntryTool(sessionManager, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
 
     // Mock journal entry data with shortTitle
     const mockJournalEntry = {
@@ -47,7 +47,7 @@ describe('GetJournalEntryTool Unit Tests', function() {
     const sessionId = sessionManager.createSession('test-user');
     sessionManager.setSelectedChild(sessionId, 'test-child-id', 'Test Child');
 
-    const getJournalEntryTool = new GetJournalEntryTool(sessionManager);
+    const getJournalEntryTool = new GetJournalEntryTool(sessionManager, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
 
     // Mock journal entry data without shortTitle
     const mockJournalEntry = {

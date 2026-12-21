@@ -19,7 +19,7 @@ import { MemoryImportRows } from './memoryImportRows.js';
 
 const CHILD_ID = 'de000000-0000-0000-0000-00000000c41d';
 const CONNECTION_ID = 'connection-1';
-const TOKEN_OPTIONS = { tokenType: 'mcp', mcpToken: 'vm_mcp_synthetic_token_for_unit_tests' };
+const TOKEN_OPTIONS = { tokenType: 'delegated', delegatedToken: 'vmc_dt_synthetic', apiBaseUrl: 'https://api.example.test' };
 const ZONE = 'America/New_York';
 const REQUEST_TIME = '2026-12-19T14:30:45.000Z';
 const LINDSEY = 'lindsey@family.example';
@@ -77,7 +77,7 @@ describe('Email import tools', function () {
 
   // One registry as the hosted function builds it for one request's approval, with the import tools registered.
   async function registryFor(sessionStore, approval, allowedTools) {
-    const built = new ToolRegistry(sessionStore, null, TOKEN_OPTIONS, allowedTools ? { allowedTools } : {});
+    const built = new ToolRegistry(sessionStore, TOKEN_OPTIONS, allowedTools ? { allowedTools } : {});
     await built.registerEmailImportTools({
       rows,
       grant: approval,
@@ -155,9 +155,9 @@ describe('Email import tools', function () {
       }
       expect(registry.logsArguments('list_children')).to.equal(true);
 
-      // The registry every other host builds, the embedded library and the schema list have none of them.
-      const plain = new ToolRegistry(new SessionManager(), null, TOKEN_OPTIONS, {}).getToolDefinitions().map(tool => tool.name);
-      const library = new MCPCore({ ...TOKEN_OPTIONS, libraryMode: true, userId: 'u', childId: CHILD_ID, childPreferredName: 'Maya' })
+      // A registry nobody added them to, the embedded library and the schema list have none of them.
+      const plain = new ToolRegistry(new SessionManager(), TOKEN_OPTIONS, {}).getToolDefinitions().map(tool => tool.name);
+      const library = new MCPCore({ tokenType: 'mcp', mcpToken: 'synthetic-not-a-token', libraryMode: true, userId: 'u', childId: CHILD_ID, childPreferredName: 'Maya' })
         .getAvailableTools().map(tool => tool.name);
       const schemas = (await new MCPCore({ schemaOnly: true }).getAvailableTools()).map(tool => tool.name);
       for (const surface of [plain, library, schemas]) {

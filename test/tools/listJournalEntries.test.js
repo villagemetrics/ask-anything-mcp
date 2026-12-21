@@ -1,5 +1,4 @@
 import { expect } from 'chai';
-import { VMApiClient } from '../../src/clients/vmApiClient.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
 import { ListJournalEntriesTool } from '../../src/tools/journal/listJournalEntries.js';
 import { transformJournalSearchResults } from '../../src/transformers/journalData.js';
@@ -12,7 +11,7 @@ describe('List Journal Entries Tool', function() {
     
     beforeEach(function() {
       const sessionManager = new SessionManager();
-      tool = new ListJournalEntriesTool(sessionManager, { bypassApiValidation: true });
+      tool = new ListJournalEntriesTool(sessionManager, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
     });
 
     it('should calculate correct limit for last_7_days', function() {
@@ -59,7 +58,7 @@ describe('List Journal Entries Tool', function() {
         }))
       };
 
-      const tool = new ListJournalEntriesTool({}, { bypassApiValidation: true });
+      const tool = new ListJournalEntriesTool({}, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
       
       // Mock the transformJournalSearchResults
       const originalTransform = transformJournalSearchResults;
@@ -118,74 +117,6 @@ describe('List Journal Entries Tool', function() {
       
       expect(truncated).to.be.false;
       expect(totalFound).to.equal(50);
-    });
-  });
-
-  // Integration test (requires real API endpoint)
-  describe('API Integration', function() {
-    this.timeout(30000);
-    let sessionManager;
-    let listTool;
-    let sessionId;
-    let testChildId = 'b1b62071-e5f7-460e-ae78-197d20fbe022';
-    
-    before(async function() {
-      sessionManager = new SessionManager();
-      listTool = new ListJournalEntriesTool(sessionManager);
-      
-      // Create session and select child
-      sessionId = sessionManager.createSession('test-user');
-      sessionManager.setSelectedChild(sessionId, testChildId, 'Sydney Kerwin');
-    });
-
-    it('should list journal entries successfully', async function() {
-      const session = sessionManager.getSession(sessionId);
-      const args = { timeRange: 'last_30_days' };
-      
-      try {
-        const result = await listTool.execute(args, session);
-        
-        expect(result).to.have.property('childName');
-        expect(result).to.have.property('results');
-        expect(result).to.have.property('message');
-        expect(result).to.have.property('timeRange', 'last_30_days');
-        expect(result).to.have.property('note');
-        expect(result).to.have.property('totalResults');
-        
-        if (result.results.length > 0) {
-          const entry = result.results[0];
-          expect(entry).to.have.property('journalEntryId');
-          expect(entry).to.have.property('date');
-          expect(entry).to.have.property('summary');
-          expect(entry).to.have.property('authorName');
-          expect(entry).to.have.property('daysAgo');
-          expect(entry).to.have.property('excerpt');
-          // Scoring fields may or may not be present depending on scores
-          if (entry.detailLevel) {
-            expect(entry.detailLevel).to.be.a('string');
-          }
-        }
-      } catch (error) {
-        // If API endpoint doesn't exist yet (404), skip this test
-        if (error.message.includes('404')) {
-          this.skip();
-        } else {
-          throw error;
-        }
-      }
-    });
-
-    it('should require child selection', async function() {
-      const sessionWithoutChild = sessionManager.createSession('test-user-no-child');
-      const args = { timeRange: 'last_7_days' };
-      
-      try {
-        const session = sessionManager.getSession(sessionWithoutChild);
-        await listTool.execute(args, session);
-        throw new Error('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('child');
-      }
     });
   });
 });

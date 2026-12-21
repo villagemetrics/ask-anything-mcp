@@ -16,7 +16,7 @@ import { MemoryImportRows } from './memoryImportRows.js';
 import { EMAIL_IMPORT_TOOL_NAMES } from '../../src/emailImport/index.js';
 import { refusalMessage } from '../../src/emailImport/importApi.js';
 
-const TOKEN_OPTIONS = { tokenType: 'mcp', mcpToken: 'vm_mcp_synthetic_token_for_unit_tests' };
+const TOKEN_OPTIONS = { tokenType: 'delegated', delegatedToken: 'vmc_dt_synthetic', apiBaseUrl: 'https://api.example.test' };
 
 // [criterion, where the assistant reads it, the sentence].
 const PINNED = [
@@ -109,7 +109,7 @@ describe('Email import workflow rules', function () {
   let rules;
 
   before(async function () {
-    const registry = new ToolRegistry(new SessionManager(), null, TOKEN_OPTIONS, {});
+    const registry = new ToolRegistry(new SessionManager(), TOKEN_OPTIONS, {});
     // As the hosted function registers them, for one request's approval.
     await registry.registerEmailImportTools({
       rows: new MemoryImportRows(),

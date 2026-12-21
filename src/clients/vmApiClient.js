@@ -33,7 +33,8 @@ export class VMApiClient {
       this.token = options.mcpToken || process.env.VM_MCP_TOKEN;  
       this.tokenType = 'mcp';
     } else {
-      // Default behavior: MCP token preferred when both available
+      // Default: the credential in the environment. VM_MCP_TOKEN is VillageMetrics' own system
+      // credential, the only vm_mcp_ token the API accepts; VM_AUTH_TOKEN is a person's app sign-in.
       if (process.env.VM_MCP_TOKEN) {
         this.token = process.env.VM_MCP_TOKEN;
         this.tokenType = 'mcp';
