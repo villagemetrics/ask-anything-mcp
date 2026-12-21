@@ -12,3 +12,7 @@ dist/
 examples/ask-anything-mcp-tool-examples.md
 
 .agent-sessions/
+
+# Terraform working files
+.terraform/
+.terraform.lock.hcl

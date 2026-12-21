@@ -1,0 +1,134 @@
+name: Tool State Storage Infrastructure
+
+# Provisions terraform/tool-state (state key ask-anything-mcp-tool-state). The steps are
+# inline because this repository is public and cannot call the private
+# org-reusable-workflows; they mirror its terraform-infrastructure.yml: plan and apply to
+# dev on develop and feature/remote-ai-access, to prod on main.
+# Push only: no pull_request trigger, so fork code never runs with these secrets.
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - feature/remote-ai-access
+    paths:
+      - 'terraform/tool-state/**'
+      - '.github/workflows/tool-state-storage.yml'
+
+permissions:
+  contents: read
+
+env:
+  TF_BACKEND_CONFIG_KEY: ask-anything-mcp-tool-state
+  TERRAFORM_PATH: terraform/tool-state
+  TERRAFORM_VERSION: 1.8.3
+  AWS_REGION: us-east-1
+
+jobs:
+  terraform-dev:
+    if: github.repository == 'villagemetrics/ask-anything-mcp' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: tool-state-storage-dev
+      cancel-in-progress: false
+    env:
+      AWS_ENV: dev
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Set up AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_DEV }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_DEV }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Confirm development account
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID_DEV }}
+        run: test "$(aws sts get-caller-identity --query Account --output text)" = "$EXPECTED_ACCOUNT_ID"
+
+      - name: Terraform Init
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: |
+          terraform init \
+            -backend-config="bucket=vm-tfstate-${{ env.AWS_ENV }}" \
+            -backend-config="key=${{ env.TF_BACKEND_CONFIG_KEY }}/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="dynamodb_table=tfstate_${{ env.AWS_ENV }}"
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: terraform validate
+
+      - name: Terraform Plan
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: |
+          terraform plan -var-file="env-${{ env.AWS_ENV }}.tfvars" -out=tfplan
+          terraform show -no-color tfplan
+
+      - name: Terraform Apply
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: terraform apply -auto-approve tfplan
+
+  terraform-prod:
+    if: github.repository == 'villagemetrics/ask-anything-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: tool-state-storage-prod
+      cancel-in-progress: false
+    env:
+      AWS_ENV: prod
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Set up AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_PROD }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Confirm production account
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID_PROD }}
+        run: test "$(aws sts get-caller-identity --query Account --output text)" = "$EXPECTED_ACCOUNT_ID"
+
+      - name: Terraform Init
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: |
+          terraform init \
+            -backend-config="bucket=vm-tfstate-${{ env.AWS_ENV }}" \
+            -backend-config="key=${{ env.TF_BACKEND_CONFIG_KEY }}/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="dynamodb_table=tfstate_${{ env.AWS_ENV }}"
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: terraform validate
+
+      - name: Terraform Plan
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: |
+          terraform plan -var-file="env-${{ env.AWS_ENV }}.tfvars" -out=tfplan
+          terraform show -no-color tfplan
+
+      - name: Terraform Apply
+        working-directory: ${{ env.TERRAFORM_PATH }}
+        run: terraform apply -auto-approve tfplan
