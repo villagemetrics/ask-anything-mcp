@@ -6,6 +6,8 @@ import { loadConfig } from './config.js';
 import { createExchangeSecret } from './exchangeSecret.js';
 import { createExchangeClient } from './exchange.js';
 import { createSelectionStore } from './selectionStore.js';
+import { createImportRows } from './importRows.js';
+import { createCallStore } from './callStore.js';
 import { createRequestLog } from './requestLog.js';
 import { createHostedHandler } from './httpHandler.js';
 
@@ -16,6 +18,8 @@ const handle = createHostedHandler({
   config,
   exchange: createExchangeClient({ apiBaseUrl: config.apiBaseUrl, resource: config.resource, secret }),
   selectionStore: createSelectionStore({ tableName: config.toolStateTable }),
+  importRows: createImportRows({ tableName: config.toolStateTable }),
+  callStore: createCallStore({ tableName: config.toolStateTable }),
   log: createRequestLog()
 });
 

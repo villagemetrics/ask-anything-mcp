@@ -1,36 +1,57 @@
-// The four email import tools, driven through the tool registry as the stdio server drives
-// them. The API is the in-memory stand-in from fakeImportApi.js, so these tests prove what the
-// package sends, what it keeps to itself and how it reacts to each answer, including answers
-// a real API gives only under a race or an outage. That the real API accepts these requests
-// and gives these answers is proved by test/live/emailImportLiveApi.js.
+// The four email import tools, driven through the tool registry as the hosted function drives
+// them, with their requests kept in the in-memory stored rows of memoryImportRows.js. The API
+// is the in-memory stand-in from fakeImportApi.js, so these tests prove what the package sends,
+// what it keeps (and stores) to itself and how it reacts to each answer, including answers a
+// real API gives only under a race or an outage. That the real API accepts these requests and
+// gives these answers is proved by hosted/test/live/hostedEmailImportLiveApi.js.
 import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
 import { MCPCore } from '../../src/lib/index.js';
+import { CONNECTION_ENDED_MESSAGE } from '../../src/clients/vmApiClient.js';
+import { UNCONFIRMED_AT_END } from '../../src/emailImport/importApi.js';
 import * as identity from '../../src/emailImport/identity.js';
 import { EMAIL_IMPORT_TOOL_NAMES } from '../../src/emailImport/index.js';
+import { ImportRequests, ImportStateError, MAX_LIST_SIZE, REQUEST_IDLE_MS } from '../../src/emailImport/importRequests.js';
 import { loadWorkflowRules, MAX_DESCRIPTION_CHARACTERS } from '../../src/emailImport/workflowRules.js';
-import { PeriodError } from '../../src/emailImport/searchPeriod.js';
 import { FakeImportApi } from './fakeImportApi.js';
+import { MemoryImportRows } from './memoryImportRows.js';
 
 const CHILD_ID = 'de000000-0000-0000-0000-00000000c41d';
+const CONNECTION_ID = 'connection-1';
 const TOKEN_OPTIONS = { tokenType: 'mcp', mcpToken: 'vm_mcp_synthetic_token_for_unit_tests' };
 const ZONE = 'America/New_York';
 const REQUEST_TIME = '2026-12-19T14:30:45.000Z';
 const LINDSEY = 'lindsey@family.example';
 const SAM = 'sam@family.example';
-const accepted = { inviteCode: 'A1', inviteAcceptedOn: '2026-01-05T12:00:00.000Z' };
-const VILLAGE = [
-  // An original parent's row never carried an invite.
-  { userId: 'u-lindsey', caregiverType: 'parentGuardian', fullName: 'Lindsey Thompson', email: LINDSEY, inviteStatus: 'expired' },
-  { userId: 'u-sam', caregiverType: 'parentGuardian', fullName: 'Sam Thompson', email: 'Sam@Family.example', ...accepted },
-  { userId: 'u-invited', caregiverType: 'parentGuardian', fullName: 'Pending Parent', email: 'pending@family.example', inviteCode: 'P1' },
-  { userId: 'u-therapist', caregiverType: 'therapist', fullName: 'Dana Therapist', email: 'dana@clinic.example', ...accepted },
-  { userId: 'u-noaddress', caregiverType: 'parentGuardian', fullName: 'No Address', email: null, ...accepted }
+// What the API's empty check answers: the parents and guardians it chose itself.
+const PARENTS = [
+  { name: 'Lindsey Thompson', address: LINDSEY },
+  { name: 'Sam Thompson', address: 'Sam@Family.example' },
+  { name: 'No Address', address: null },
+  { address: 'pat@family.example' }
 ];
+const CHANGES_OFF = 'Turn on "Let Claude make changes" in AI Tool Access in the VillageMetrics app, then ask again.';
+const STALE = 'Your AI Tool Access settings changed after this import began, so nothing more was sent. ' +
+  'Start the import again: emails already added are not added twice.';
+
+// The session store of an invocation: selecting a child selects it for the approval first,
+// as the API's selection PUT does in the hosted function.
+class ApprovalSessions extends SessionManager {
+  constructor(rows, connectionId) {
+    super();
+    this.rows = rows;
+    this.connectionId = connectionId;
+  }
+
+  setSelectedChild(sessionId, childId, name) {
+    this.rows.select(this.connectionId, childId);
+    return super.setSelectedChild(sessionId, childId, name);
+  }
+}
 
 const report = (overrides = {}) => ({
-  ref: 'tuesday',
+  ref: 1,
   senderAddress: 'Rivera@Lincoln.example',
   subject: "Maya's day – Tuesday",
   arrivedAt: '2026-12-15T19:04:31Z',
@@ -44,6 +65,8 @@ const additionOf = (item, candidateHandle, overrides = {}) => ({
 });
 
 describe('Email import tools', function () {
+  let rows;
+  let grant;
   let sessions;
   let registry;
   let session;
@@ -52,30 +75,52 @@ describe('Email import tools', function () {
   let waits;
   let onWait;
 
-  // One registry as the stdio server builds it, with the import tools registered.
-  async function build({ allowedTools, timeZone = ZONE } = {}) {
-    sessions = new SessionManager();
-    registry = new ToolRegistry(sessions, null, TOKEN_OPTIONS, allowedTools ? { allowedTools } : {});
-    clock = new Date(REQUEST_TIME).getTime();
-    waits = [];
-    onWait = null;
-    await registry.registerEmailImportTools({
+  // One registry as the hosted function builds it for one request's approval, with the import tools registered.
+  async function registryFor(sessionStore, approval, allowedTools) {
+    const built = new ToolRegistry(sessionStore, null, TOKEN_OPTIONS, allowedTools ? { allowedTools } : {});
+    await built.registerEmailImportTools({
+      rows,
+      grant: approval,
       now: () => new Date(clock),
-      resolveTimeZone: () => {
-        if (!timeZone) throw new PeriodError('Set the TZ environment variable to your time zone.');
-        return timeZone;
-      },
       // A wait advances the clock instead of passing real time.
       sleep: async ms => { waits.push(ms); clock += ms; onWait?.(ms); },
       random: () => 1
     });
+    return built;
+  }
+
+  async function build({ allowedTools, timeZone = ZONE, grant: grantChanges = {} } = {}) {
+    rows = new MemoryImportRows();
+    grant = { connectionId: CONNECTION_ID, allowChanges: true, permissionVersion: 'pv-1', timeZone, ...grantChanges };
+    sessions = new ApprovalSessions(rows, CONNECTION_ID);
+    clock = new Date(REQUEST_TIME).getTime();
+    waits = [];
+    onWait = null;
+    registry = await registryFor(sessions, grant, allowedTools);
     session = sessions.getSession(sessions.createSession('u-lindsey'));
-    fake = new FakeImportApi({ childId: CHILD_ID, village: VILLAGE });
+    fake = new FakeImportApi({ childId: CHILD_ID, parentsAndGuardians: PARENTS });
     if (registry.toolInstances.emailImport.length) fake.install(registry.toolInstances.emailImport[0].context.apiClient);
   }
 
+  /**
+   * Another invocation of the hosted function over the same stored rows, clock and API: a new
+   * registry and session store, and a session that already holds the selection it was given.
+   * Resolves to call(name, args, callContext).
+   */
+  async function invocation({ connectionId = CONNECTION_ID, selectedChildId = CHILD_ID } = {}) {
+    const otherSessions = new ApprovalSessions(rows, connectionId);
+    const other = await registryFor(otherSessions, { ...grant, connectionId });
+    fake.install(other.toolInstances.emailImport[0].context.apiClient);
+    const sessionId = otherSessions.createSession('u-lindsey');
+    otherSessions.updateSession(sessionId, {
+      selectedChildId, selectedChildName: 'Maya Thompson',
+      childrenCache: [{ childId: CHILD_ID, fullName: 'Maya Thompson', preferredName: 'Maya' }]
+    });
+    return (name, args, callContext) => other.executeTool(name, args, sessionId, callContext);
+  }
+
   const call = (name, args, callContext) => registry.executeTool(name, args, session.sessionId, callContext);
-  const begin = (overrides = {}) => call('begin_email_import', { childId: CHILD_ID, sources: ['Lincoln Elementary'], ...overrides });
+  const begin = (overrides = {}) => call('begin_email_import', { childId: CHILD_ID, ...overrides });
   const check = (requestHandle, items, callContext) => call('check_email_imports', { requestHandle, items }, callContext);
   const prepare = (requestHandle, candidateHandles) => call('prepare_email_review', { requestHandle, candidateHandles });
   const add = (listHandle, items, decision = 'approvedList', callContext) =>
@@ -142,9 +187,9 @@ describe('Email import tools', function () {
   });
 
   describe('begin_email_import', function () {
-    it('proves access with an empty check, then reads the village, and returns the window and the parents\' addresses', async function () {
+    it('proves access with an empty check, and returns the window and the parents\' addresses from its answer', async function () {
       const started = await begin();
-      expect(fake.requests.map(request => request.route)).to.deep.equal(['children', 'check', 'village']);
+      expect(fake.requests.map(request => request.route)).to.deep.equal(['children', 'check']);
       expect(fake.requestsTo('check')[0].body).to.deep.equal({ candidates: [] });
       expect(started).to.include({
         started: true, child: 'Maya', reviewMode: 'review', timeZone: ZONE,
@@ -153,14 +198,15 @@ describe('Email import tools', function () {
       });
       expect(started.requestHandle).to.be.a('string');
       expect(started.sharingNotice).to.include('who can read Maya\'s journal');
-      // Accepted parents and guardians with an address only: no pending invite, no therapist.
+      // The parents and guardians the API chose, each with an address; one with no name is named by its address.
       expect(started.parentsAndGuardians).to.deep.equal([
         { name: 'Lindsey Thompson', address: LINDSEY },
-        { name: 'Sam Thompson', address: 'Sam@Family.example' }
+        { name: 'Sam Thompson', address: 'Sam@Family.example' },
+        { name: 'pat@family.example', address: 'pat@family.example' }
       ]);
-      // The child is now the session's selection, and the sources never left this process.
+      // The child is now the selection of the session and of the approval.
       expect(session.selectedChildId).to.equal(CHILD_ID);
-      expect(JSON.stringify(fake.requests)).to.not.include('Lincoln Elementary');
+      expect(await rows.readSelection(CONNECTION_ID, CHILD_ID)).to.include({ activeRequestId: started.requestHandle.slice('import_request_'.length) });
     });
 
     it('passes a named period on, and tells the assistant when it was shortened to a year', async function () {
@@ -180,16 +226,31 @@ describe('Email import tools', function () {
       expect(tooOld.requestHandle).to.equal(undefined);
       expect(fake.requests).to.deep.equal([]);
 
-      await build({ timeZone: null });
-      const noZone = await begin();
-      expect(noZone).to.include({ started: false, reason: 'no_time_zone' });
-      expect(noZone.message).to.include('Set the TZ environment variable');
-      expect(fake.requests).to.deep.equal([]);
+      // The zone is the approval's: a named zone or UTC, never absent or a bare offset.
+      for (const timeZone of [null, undefined, '', '+05:00', '-0500', 'Mars/Olympus']) {
+        await build({ grant: { timeZone } });
+        const noZone = await begin();
+        expect(noZone, String(timeZone)).to.include({ started: false, reason: 'no_time_zone' });
+        expect(noZone.message).to.include('Check the device\'s time zone');
+        expect(noZone.message).to.include('turn "Let Claude make changes" off and on again in AI Tool Access');
+        expect(fake.requests, String(timeZone)).to.deep.equal([]);
+      }
+      await build({ timeZone: 'UTC' });
+      expect(await begin()).to.include({ started: true, timeZone: 'UTC', receivedFrom: '2026-09-19T00:00:00Z' });
     });
 
-    it('stops with the mapped message, no handle and no village read when VillageMetrics refuses', async function () {
+    it('does not start, and sends nothing, when the approval does not let Claude make changes', async function () {
+      // Decided before the zone: a missing zone is never blamed when the permission itself is off.
+      await build({ grant: { allowChanges: false, timeZone: null } });
+      expect(await begin()).to.deep.equal({ started: false, reason: 'MCP_CHANGES_DISABLED', message: CHANGES_OFF });
+      expect(fake.requests).to.deep.equal([]);
+      expect(session.selectedChildId).to.equal(null);
+    });
+
+    it('stops with the mapped message and no handle when VillageMetrics refuses, leaving an earlier request live', async function () {
+      const earlier = await begin();
       const refusals = {
-        MCP_CHANGES_DISABLED: 'Turn on Let AI tools make changes in AI Tool Access.',
+        MCP_CHANGES_DISABLED: CHANGES_OFF,
         MCP_CHILD_ACCESS_DENIED: 'Only a parent or guardian of Maya can import email for them.',
         MCP_READ_ONLY_ACCESS: 'VillageMetrics email import isn\'t available right now.',
         MCP_IMPORT_FORBIDDEN: 'VillageMetrics denied access to email import (MCP_IMPORT_FORBIDDEN).'
@@ -198,15 +259,16 @@ describe('Email import tools', function () {
         fake.requests.length = 0;
         fake.script('check', { status: 403, data: { code, error: 'refused' } });
         expect(await begin(), code).to.deep.equal({ started: false, reason: code, message });
-        expect(fake.requestsTo('village'), code).to.deep.equal([]);
+        expect(fake.requests.map(request => request.route), code).to.deep.equal(['check']);
       }
-      fake.script('check', { status: 401, data: { error: 'Invalid MCP token' } });
-      expect((await begin()).message).to.include('token is no longer valid');
-      // Nothing was left behind: a handle from before the refusals no longer resolves either.
+      fake.script('check', { status: 401, data: { error: 'Invalid token' } });
+      expect(await begin()).to.deep.equal({ started: false, reason: 'unauthorized', message: CONNECTION_ENDED_MESSAGE });
+      // A failed begin replaces nothing: the request begun before the refusals still works.
+      expect((await check(earlier.requestHandle, [report()])).results[0]).to.include({ status: 'new' });
       expect((await rejection(check('import_request_none', [report()]))).message).to.include('no longer active');
     });
 
-    it('does not start when the check or the village read gets no usable answer', async function () {
+    it('does not start when the check gets no usable answer', async function () {
       fake.script('check', 'no_reply', { status: 503, data: { code: 'EMAIL_IMPORT_UNAVAILABLE', saved: false } }, 'no_reply');
       const unreachable = await begin();
       expect(unreachable).to.include({ started: false, reason: 'unavailable' });
@@ -214,33 +276,44 @@ describe('Email import tools', function () {
       expect(fake.requestsTo('check')).to.have.length(3);
       expect(waits).to.deep.equal([1000, 2000]);
 
-      fake.script('village', { status: 503, data: {} });
-      const noVillage = await begin();
-      expect(noVillage).to.include({ started: false, reason: 'unavailable' });
-      expect(noVillage.message).to.include('parents and guardians');
+      // An answer without the parents' and guardians' addresses, or without the permission version, starts nothing.
+      fake.script('check', { status: 200, data: { results: [], permissionVersion: 'pv-1' } },
+        { status: 200, data: { results: [], parentsAndGuardians: PARENTS } });
+      for (const answer of ['no addresses', 'no permission version']) {
+        const incomplete = await begin();
+        expect(incomplete, answer).to.include({ started: false, reason: 'unavailable' });
+        expect(incomplete.message, answer).to.include('No mail was searched');
+        expect(incomplete.requestHandle, answer).to.equal(undefined);
+      }
+      expect(rows.stored(CONNECTION_ID, CHILD_ID).size).to.equal(0);
     });
 
     it('does not start, and does not throw, when the children cannot be listed', async function () {
       fake.script('children', { status: 503, data: {} }, { status: 401, data: {} });
       expect(await begin()).to.include({ started: false, reason: 'unavailable' });
       const expired = await begin();
-      expect(expired).to.include({ started: false, reason: 'unauthorized' });
-      expect(expired.message).to.include('no longer valid');
+      expect(expired).to.include({ started: false, reason: 'unauthorized', message: CONNECTION_ENDED_MESSAGE });
       expect(fake.requestsTo('check')).to.deep.equal([]);
     });
 
-    it('AC-FIND-02: accepts a school, an organization and a person as sources, and never sends them', async function () {
+    it('AC-FIND-02: takes the child alone, so the sources the parent named never reach VillageMetrics', async function () {
+      // The sources stay in the conversation: begin has no input to carry them.
+      const { inputSchema } = registry.getToolDefinitions().find(tool => tool.name === 'begin_email_import');
+      expect(Object.keys(inputSchema.properties)).to.have.members(['childId', 'reviewMode', 'periodStart', 'periodEnd']);
+      expect(inputSchema).to.include({ additionalProperties: false });
+      expect(inputSchema.required).to.deep.equal(['childId']);
+      // Even an assistant that sends them anyway sends nothing past the children read and the empty check.
       const sources = ['Lincoln Elementary', 'Bright Futures Therapy Center', 'Dana, speech therapist'];
       const started = await begin({ sources });
       expect(started).to.include({ started: true, child: 'Maya' });
-      expect(started.requestHandle).to.be.a('string');
-      const sent = JSON.stringify(fake.requests);
-      for (const source of [...sources, 'Bright Futures', 'speech therapist']) expect(sent, source).to.not.include(source);
+      expect(fake.requests.map(request => [request.route, request.body])).to.deep.equal([['children', undefined], ['check', { candidates: [] }]]);
+      const kept = JSON.stringify([...rows.stored(CONNECTION_ID, CHILD_ID)]);
+      for (const source of [...sources, 'Bright Futures', 'speech therapist']) expect(kept, source).to.not.include(source);
     });
 
     it('refuses a child the token does not reach and malformed arguments', async function () {
       expect(await begin({ childId: 'someone-else' })).to.include({ started: false, reason: 'not_parent_or_guardian' });
-      expect((await rejection(begin({ sources: [] }))).message).to.include('sources is required');
+      expect((await rejection(begin({ childId: '' }))).message).to.include('childId is required');
       expect((await rejection(begin({ reviewMode: 'always' }))).message).to.include('reviewMode');
       expect(fake.requestsTo('check')).to.deep.equal([]);
     });
@@ -249,7 +322,7 @@ describe('Email import tools', function () {
   describe('check_email_imports', function () {
     it('sends only keys, and binds a handle to each new email', async function () {
       const started = await begin();
-      const saved = report({ ref: 'monday', subject: "Maya's day – Monday", arrivedAt: '2026-12-14T19:01:02Z', internetMessageId: undefined });
+      const saved = report({ ref: 2, subject: "Maya's day – Monday", arrivedAt: '2026-12-14T19:01:02Z', internetMessageId: undefined });
       fake.save(saved);
       const result = await check(started.requestHandle, [report(), saved]);
 
@@ -259,9 +332,9 @@ describe('Email import tools', function () {
           nearKeys: identity.windowNearKeys(CHILD_ID, 'Rivera@Lincoln.example', "Maya's day – Tuesday", arrivedAt) },
         { nearKeys: identity.windowNearKeys(CHILD_ID, saved.senderAddress, saved.subject, saved.arrivedAt) }
       ] });
-      expect(result.results[0]).to.include({ ref: 'tuesday', status: 'new' });
+      expect(result.results[0]).to.include({ ref: 1, status: 'new' });
       expect(result.results[0].candidateHandle).to.match(/^email_/);
-      expect(result.results[1]).to.deep.equal({ ref: 'monday', status: 'omit' });
+      expect(result.results[1]).to.deep.equal({ ref: 2, status: 'omit' });
       expect(result.complete).to.equal(true);
       // The same ref checked again is the same email under the same handle, with no second request.
       const again = await check(started.requestHandle, [report()]);
@@ -269,33 +342,47 @@ describe('Email import tools', function () {
       expect(fake.requestsTo('check')).to.have.length(2);
     });
 
+    it('takes refs only as whole numbers from 1 to 999999, each once in a call', async function () {
+      const started = await begin();
+      for (const refs of [['tuesday'], [0], [1000000], [1.5], [3, 3]]) {
+        const refused = await rejection(check(started.requestHandle, refs.map(ref => report({ ref }))));
+        expect(refused.message, JSON.stringify(refs)).to.include('Every item needs its own ref');
+      }
+      const { inputSchema } = registry.getToolDefinitions().find(tool => tool.name === 'check_email_imports');
+      expect(inputSchema.properties.items.items.properties.ref).to.include({ type: 'integer', minimum: 1, maximum: 999999 });
+      expect((await check(started.requestHandle, [report({ ref: 999999 })])).results[0]).to.include({ ref: 999999, status: 'new' });
+      // Only the begin probe and the last check were sent.
+      expect(fake.requestsTo('check')).to.have.length(2);
+    });
+
     it('fails an item it cannot identify without sending it, and never guesses', async function () {
       const started = await begin();
       const result = await check(started.requestHandle, [
-        report({ ref: 'no-sender', senderAddress: '  ' }),
-        report({ ref: 'display-name', senderAddress: 'Ms. Rivera <rivera@lincoln.example>' }),
-        report({ ref: 'no-time', arrivedAt: '' }),
-        report({ ref: 'no-zone', arrivedAt: '2026-12-15T14:04:31' }),
-        report({ ref: 'too-old', arrivedAt: '2025-12-18T14:30:45Z' }),
-        report({ ref: 'stranger-forward', forwarded: true, forwardedFrom: 'grandma@elsewhere.example', arrivedAt: '2026-12-15T14:04' }),
-        report({ ref: 'name-only-forward', forwarded: true, forwardedFrom: undefined, arrivedAt: '2026-12-15T14:04' }),
-        report({ ref: 'twice', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-11-01T01:30' }),
+        report({ ref: 1, senderAddress: '  ' }),
+        report({ ref: 2, senderAddress: 'Ms. Rivera <rivera@lincoln.example>' }),
+        report({ ref: 3, arrivedAt: '' }),
+        report({ ref: 4, arrivedAt: '2026-12-15T14:04:31' }),
+        report({ ref: 5, arrivedAt: '2025-12-18T14:30:45Z' }),
+        // A forward from a stranger, and one whose forwarder shows only a name.
+        report({ ref: 6, forwarded: true, forwardedFrom: 'grandma@elsewhere.example', arrivedAt: '2026-12-15T14:04' }),
+        report({ ref: 7, forwarded: true, forwardedFrom: undefined, arrivedAt: '2026-12-15T14:04' }),
+        report({ ref: 8, forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-11-01T01:30' }),
         // AC-FIND-04: a parent's forward whose block shows no original sender or no sent time.
-        report({ ref: 'forward-no-sender', senderAddress: '', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-15T14:04', internetMessageId: undefined }),
-        report({ ref: 'forward-no-time', forwarded: true, forwardedFrom: SAM, arrivedAt: '', internetMessageId: undefined })
+        report({ ref: 9, senderAddress: '', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-15T14:04', internetMessageId: undefined }),
+        report({ ref: 10, forwarded: true, forwardedFrom: SAM, arrivedAt: '', internetMessageId: undefined })
       ]);
       expect(result.results.map(item => item.status)).to.deep.equal(new Array(10).fill('failed'));
       const reasons = Object.fromEntries(result.results.map(item => [item.ref, item.reason]));
-      expect(reasons['no-sender']).to.include('address is missing');
-      expect(reasons['display-name']).to.include('one email address alone');
-      expect(reasons['no-time']).to.include('missing');
-      expect(reasons['no-zone']).to.include('Z or a UTC offset');
-      expect(reasons['too-old']).to.include('more than a year old');
-      expect(reasons['stranger-forward']).to.include('not forwarded from the email address');
-      expect(reasons['name-only-forward']).to.include('not forwarded from the email address');
-      expect(reasons.twice).to.include('happened twice');
-      expect(reasons['forward-no-sender']).to.include('address is missing');
-      expect(reasons['forward-no-time']).to.include('missing');
+      expect(reasons[1]).to.include('address is missing');
+      expect(reasons[2]).to.include('one email address alone');
+      expect(reasons[3]).to.include('missing');
+      expect(reasons[4]).to.include('Z or a UTC offset');
+      expect(reasons[5]).to.include('more than a year old');
+      expect(reasons[6]).to.include('not forwarded from the email address');
+      expect(reasons[7]).to.include('not forwarded from the email address');
+      expect(reasons[8]).to.include('happened twice');
+      expect(reasons[9]).to.include('address is missing');
+      expect(reasons[10]).to.include('missing');
       expect(result.complete).to.equal(false);
       // Only the begin probe ever reached the check route.
       expect(fake.requestsTo('check')).to.have.length(1);
@@ -305,18 +392,18 @@ describe('Email import tools', function () {
       const started = await begin({ periodStart: '2025-12-01' });
       expect(started).to.include({ periodShortened: true, receivedFrom: '2025-12-19T14:30:45Z' });
       const result = await check(started.requestHandle, [
-        report({ ref: 'at-limit', subject: 'At the limit', arrivedAt: '2025-12-19T14:30:45Z', internetMessageId: undefined }),
-        report({ ref: 'past-limit', subject: 'Past the limit', arrivedAt: '2025-12-19T14:30:44Z', internetMessageId: undefined }),
+        report({ ref: 1, subject: 'At the limit', arrivedAt: '2025-12-19T14:30:45Z', internetMessageId: undefined }),
+        report({ ref: 2, subject: 'Past the limit', arrivedAt: '2025-12-19T14:30:44Z', internetMessageId: undefined }),
         // A recent forward of a report sent over a year ago: the block's time decides.
-        report({ ref: 'old-forward', subject: 'First week', forwarded: true, forwardedFrom: SAM, arrivedAt: '2025-10-14T15:00', internetMessageId: undefined })
+        report({ ref: 3, subject: 'First week', forwarded: true, forwardedFrom: SAM, arrivedAt: '2025-10-14T15:00', internetMessageId: undefined })
       ]);
-      const byRef = Object.fromEntries(result.results.map(item => [item.ref, item]));
-      expect(byRef['at-limit'].status).to.equal('new');
-      expect(byRef['at-limit'].candidateHandle).to.match(/^email_/);
-      expect(byRef['past-limit']).to.include({ status: 'failed' });
-      expect(byRef['past-limit'].reason).to.include('more than a year old');
-      expect(byRef['old-forward']).to.include({ status: 'failed' });
-      expect(byRef['old-forward'].reason).to.include('more than a year old');
+      const [atLimit, pastLimit, oldForward] = result.results;
+      expect(atLimit.status).to.equal('new');
+      expect(atLimit.candidateHandle).to.match(/^email_/);
+      expect(pastLimit).to.include({ ref: 2, status: 'failed' });
+      expect(pastLimit.reason).to.include('more than a year old');
+      expect(oldForward).to.include({ ref: 3, status: 'failed' });
+      expect(oldForward.reason).to.include('more than a year old');
       // Only the email at the limit was sent to be checked.
       expect(fake.requestsTo('check')[1].body.candidates).to.have.length(1);
     });
@@ -324,11 +411,11 @@ describe('Email import tools', function () {
     it('AC-FEED-01: checks a valid email beside ones that fail, failing only those', async function () {
       const started = await begin();
       const result = await check(started.requestHandle, [
-        report({ ref: 'no-sender', senderAddress: '' }),
+        report({ ref: 2, senderAddress: '' }),
         report(),
-        report({ ref: 'no-time', arrivedAt: '' })
+        report({ ref: 3, arrivedAt: '' })
       ]);
-      expect(result.results.map(item => [item.ref, item.status])).to.deep.equal([['no-sender', 'failed'], ['tuesday', 'new'], ['no-time', 'failed']]);
+      expect(result.results.map(item => [item.ref, item.status])).to.deep.equal([[2, 'failed'], [1, 'new'], [3, 'failed']]);
       expect(result.results[1].candidateHandle).to.match(/^email_/);
       expect(fake.requestsTo('check')[1].body.candidates).to.deep.equal([
         { exactKey: identity.exactKey(CHILD_ID, '<tuesday-1@mail.lincoln.example>'),
@@ -338,7 +425,7 @@ describe('Email import tools', function () {
 
     it('checks a parent\'s forward as the original it carries, by near key alone', async function () {
       const started = await begin();
-      const forward = report({ ref: 'fwd', forwarded: true, forwardedFrom: ' SAM@family.example ', arrivedAt: '2026-12-15T14:04' });
+      const forward = report({ ref: 2, forwarded: true, forwardedFrom: ' SAM@family.example ', arrivedAt: '2026-12-15T14:04' });
       const result = await check(started.requestHandle, [forward]);
       expect(result.results[0].status).to.equal('new');
       // 14:04 with no zone is read in the importer's zone (New York, UTC-5); a forward has no exact key.
@@ -351,9 +438,9 @@ describe('Email import tools', function () {
 
     it('keeps one copy of an original within a request, preferring the received copy over a forward', async function () {
       const started = await begin();
-      const forward = report({ ref: 'fwd', forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-15T14:04', internetMessageId: undefined });
+      const forward = report({ ref: 2, forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-15T14:04', internetMessageId: undefined });
       // Same page: the received copy is kept, the forward and a late second copy are dropped, and one candidate is sent.
-      const late = report({ ref: 'late-copy', arrivedAt: '2026-12-15T19:05:40Z', internetMessageId: undefined });
+      const late = report({ ref: 3, arrivedAt: '2026-12-15T19:05:40Z', internetMessageId: undefined });
       const page = await check(started.requestHandle, [forward, report(), late]);
       expect(page.results.map(item => item.status)).to.deep.equal(['omit', 'new', 'omit']);
       expect(fake.requestsTo('check')[1].body.candidates).to.have.length(1);
@@ -361,24 +448,24 @@ describe('Email import tools', function () {
 
       // Across calls: a forward checked first is replaced when the received copy turns up.
       const other = { subject: 'Friday notes', arrivedAt: '2026-12-11T14:00', senderAddress: 'rivera@lincoln.example' };
-      const first = await check(started.requestHandle, [report({ ...other, ref: 'fwd-friday', forwarded: true, forwardedFrom: SAM, internetMessageId: undefined })]);
-      const second = await check(started.requestHandle, [report({ ...other, ref: 'friday', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: '<friday@lincoln>' })]);
-      expect(second.results[0]).to.include({ status: 'new', supersededRef: 'fwd-friday' });
+      const first = await check(started.requestHandle, [report({ ...other, ref: 4, forwarded: true, forwardedFrom: SAM, internetMessageId: undefined })]);
+      const second = await check(started.requestHandle, [report({ ...other, ref: 5, arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: '<friday@lincoln>' })]);
+      expect(second.results[0]).to.include({ status: 'new', supersededRef: 4 });
       const refused = await rejection(prepare(started.requestHandle, [first.results[0].candidateHandle]));
       expect(refused.message).to.include('a later check replaced');
       // The same ref checked again with a corrected time is that email afresh, never a repeat of itself: a new handle replaces its old one.
-      const corrected = await check(started.requestHandle, [report({ ...other, ref: 'friday', arrivedAt: '2026-12-11T19:00:50Z', internetMessageId: '<friday@lincoln>' })]);
+      const corrected = await check(started.requestHandle, [report({ ...other, ref: 5, arrivedAt: '2026-12-11T19:00:50Z', internetMessageId: '<friday@lincoln>' })]);
       expect(corrected.results[0]).to.have.keys(['ref', 'status', 'candidateHandle']);
       expect(corrected.results[0].status).to.equal('new');
       expect(corrected.results[0].candidateHandle).to.not.equal(second.results[0].candidateHandle);
       expect((await rejection(prepare(started.requestHandle, [second.results[0].candidateHandle]))).message).to.include('a later check replaced');
       // A forward of an email whose received copy is already held is a repeat.
-      const third = await check(started.requestHandle, [report({ ...other, ref: 'fwd-again', forwarded: true, forwardedFrom: LINDSEY, internetMessageId: undefined })]);
-      expect(third.results[0]).to.deep.equal({ ref: 'fwd-again', status: 'omit' });
+      const third = await check(started.requestHandle, [report({ ...other, ref: 6, forwarded: true, forwardedFrom: LINDSEY, internetMessageId: undefined })]);
+      expect(third.results[0]).to.deep.equal({ ref: 6, status: 'omit' });
 
       // Otherwise they are separate: the same sender and subject three minutes apart is another email.
       fake.requests.length = 0;
-      const apart = await check(started.requestHandle, [report({ ref: 'three-minutes-later', arrivedAt: '2026-12-15T19:07:31Z', internetMessageId: undefined })]);
+      const apart = await check(started.requestHandle, [report({ ref: 7, arrivedAt: '2026-12-15T19:07:31Z', internetMessageId: undefined })]);
       expect(apart.results[0].status).to.equal('new');
       expect(fake.requestsTo('check')[0].body.candidates).to.have.length(1);
     });
@@ -394,7 +481,7 @@ describe('Email import tools', function () {
       // Three failed requests: the first and its two retries. A second copy on the page shares that fate.
       waits.length = 0;
       fake.script('check', 'no_reply', { status: 503, data: { code: 'EMAIL_IMPORT_UNAVAILABLE' } }, { status: 502, data: {} });
-      const copy = report({ ref: 'copy', arrivedAt: '2026-12-15T19:05:00Z', internetMessageId: undefined });
+      const copy = report({ ref: 2, arrivedAt: '2026-12-15T19:05:00Z', internetMessageId: undefined });
       const down = await check(started.requestHandle, [report(), copy]);
       expect(down.results.map(item => item.status)).to.deep.equal(['unchecked', 'unchecked']);
       expect(waits).to.deep.equal([1000, 2000]);
@@ -405,7 +492,7 @@ describe('Email import tools', function () {
 
       // The API rejecting the page makes its items failed.
       fake.script('check', { status: 400, data: { code: 'VALIDATION_ERROR', error: 'candidates.0.nearKeys: must hold exactly five near keys' } });
-      const rejected = await check(started.requestHandle, [report({ ref: 'other', subject: 'Other' })]);
+      const rejected = await check(started.requestHandle, [report({ ref: 3, subject: 'Other' })]);
       expect(rejected.results[0]).to.include({ status: 'failed' });
       expect(rejected.results[0].reason).to.include('must hold exactly five near keys');
     });
@@ -426,45 +513,198 @@ describe('Email import tools', function () {
       expect(fake.requests[0].timeout).to.equal(12000);
     });
 
+    it('sends nothing when the call\'s stored record no longer says it is running, or cannot be read', async function () {
+      const started = await begin();
+      fake.requests.length = 0;
+      const stopped = await check(started.requestHandle, [report()], { confirmRunning: async () => false });
+      expect(stopped.results[0]).to.include({ status: 'unchecked', mayResend: true });
+      expect(stopped.results[0].reason).to.include('cancelled');
+      const unreadable = await check(started.requestHandle, [report()], { confirmRunning: async () => { throw new Error('The table did not answer'); } });
+      expect(unreadable.results[0].reason).to.include('cancelled');
+      expect(fake.requests).to.deep.equal([]);
+      // A record that says the call is running lets it through.
+      const running = await check(started.requestHandle, [report()], { confirmRunning: async () => true });
+      expect(running.results[0]).to.include({ status: 'new' });
+    });
+
     it('ends the request on a 403, so nothing later can be checked, listed or added', async function () {
       const started = await begin();
       fake.script('check', { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } });
       const refused = await check(started.requestHandle, [report()]);
-      expect(refused).to.include({ ended: true, message: 'Turn on Let AI tools make changes in AI Tool Access.' });
+      expect(refused).to.include({ ended: true, message: CHANGES_OFF });
       expect(refused.results[0]).to.include({ status: 'unchecked', mayResend: false });
+      expect((await rejection(check(started.requestHandle, [report()]))).message).to.include('no longer active');
+    });
+
+    it('ends the request when a check answers under another permission version', async function () {
+      const started = await begin();
+      fake.script('check', { status: 200, data: { results: [{ status: 'new' }], permissionVersion: 'pv-2' } });
+      const stale = await check(started.requestHandle, [report()]);
+      // What it found is not approved under the new permission: no handle, and nothing stored.
+      expect(stale).to.include({ ended: true, message: STALE, complete: false });
+      expect(stale.results[0]).to.include({ status: 'unchecked', mayResend: false });
+      expect(stale.results[0].candidateHandle).to.equal(undefined);
+      expect([...rows.stored(CONNECTION_ID, CHILD_ID).keys()].filter(suffix => suffix.includes('#c#'))).to.deep.equal([]);
       expect((await rejection(check(started.requestHandle, [report()]))).message).to.include('no longer active');
     });
   });
 
+  describe('the approval a request runs under', function () {
+    it('refuses check, prepare and add, sending nothing, while the approval does not let Claude make changes', async function () {
+      const { started, handles, list } = await reviewed([report()]);
+      const second = await invocation();
+      grant.allowChanges = false;
+      for (const [name, refused] of [
+        ['check', rejection(check(started.requestHandle, [report({ ref: 2, subject: 'More' })]))],
+        ['prepare', rejection(prepare(started.requestHandle, handles))],
+        ['add', rejection(add(list.listHandle, [additionOf(report(), handles[0])]))]
+      ]) {
+        const error = await refused;
+        expect(error, name).to.be.instanceOf(ImportStateError);
+        expect(error.message, name).to.equal(CHANGES_OFF);
+      }
+      expect(fake.requests).to.deep.equal([]);
+      // Refused before the request was read: another invocation whose approval allows changes still finds it.
+      expect((await second('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: [additionOf(report(), handles[0])] })).added).to.equal(1);
+    });
+
+    it('ends the request, sending nothing, when the approval\'s permission version is not the one it began under', async function () {
+      // One request per tool: each refusal ends its request for good.
+      const steps = {
+        check: async () => {
+          const started = await begin();
+          return { attempt: () => check(started.requestHandle, [report()]) };
+        },
+        prepare: async () => {
+          const started = await begin();
+          const checked = await check(started.requestHandle, [report()]);
+          return { attempt: () => prepare(started.requestHandle, [checked.results[0].candidateHandle]) };
+        },
+        add: async () => {
+          const { handles, list } = await reviewed([report()]);
+          return { attempt: () => add(list.listHandle, [additionOf(report(), handles[0])]) };
+        }
+      };
+      for (const [name, step] of Object.entries(steps)) {
+        grant.permissionVersion = 'pv-1';
+        const { attempt } = await step();
+        fake.requests.length = 0;
+        // The parent turned "Let Claude make changes" off and on again: a new permission version.
+        grant.permissionVersion = 'pv-2';
+        expect((await rejection(attempt())).message, name).to.equal(STALE);
+        expect(fake.requests, name).to.deep.equal([]);
+        // Even under the version it began with, the request is over.
+        grant.permissionVersion = 'pv-1';
+        expect((await rejection(attempt())).message, name).to.include('no longer active');
+      }
+    });
+  });
+
   describe('handles', function () {
-    it('belong to one session, one selected child and the latest request', async function () {
+    it('belong to one approval, its selected child and the latest request', async function () {
       const started = await begin();
       const checked = await check(started.requestHandle, [report()]);
       const handle = checked.results[0].candidateHandle;
 
-      // Another session of the same process cannot use the handle.
+      // Another session of the same approval, with the same child selected, carries on the same request.
       const other = sessions.getSession(sessions.createSession('u-lindsey'));
       sessions.setSelectedChild(other.sessionId, CHILD_ID, 'Maya Thompson');
-      const foreign = await rejection(registry.executeTool('prepare_email_review', { requestHandle: started.requestHandle, candidateHandles: [handle] }, other.sessionId));
-      expect(foreign.message).to.include('no longer active');
+      const fromOther = await registry.executeTool('check_email_imports', { requestHandle: started.requestHandle, items: [report()] }, other.sessionId);
+      expect(fromOther.results[0]).to.include({ status: 'new', candidateHandle: handle });
+
+      // Another approval over the same storage cannot use the request or its handles, even with the same child selected.
+      rows.select('connection-2', CHILD_ID);
+      const foreign = await invocation({ connectionId: 'connection-2' });
+      const checksBefore = fake.requestsTo('check').length;
+      expect((await rejection(foreign('check_email_imports', { requestHandle: started.requestHandle, items: [report()] }))).message).to.include('no longer active');
+      expect((await rejection(foreign('prepare_email_review', { requestHandle: started.requestHandle, candidateHandles: [handle] }))).message).to.include('no longer active');
+      expect(fake.requestsTo('check')).to.have.length(checksBefore);
 
       // A new request replaces the old one and its handles.
       const replacement = await begin();
       expect((await rejection(check(started.requestHandle, [report()]))).message).to.include('no longer active');
       expect((await rejection(prepare(replacement.requestHandle, [handle]))).message).to.include('did not return as new for this request');
 
-      // Selecting another child ends the request.
+      // Selecting another child ends the request, and selecting the first child again does not bring it back.
       sessions.setSelectedChild(session.sessionId, 'another-child', 'Someone Else');
-      expect((await rejection(check(replacement.requestHandle, [report()]))).message).to.include('selected child changed');
+      expect((await rejection(check(replacement.requestHandle, [report()]))).message).to.include('no longer active');
       sessions.setSelectedChild(session.sessionId, CHILD_ID, 'Maya Thompson');
       expect((await rejection(check(replacement.requestHandle, [report()]))).message).to.include('no longer active');
+    });
+
+    it('end when the request has not been used for two hours', async function () {
+      const started = await begin();
+      const checked = await check(started.requestHandle, [report()]);
+      // Used just inside the two hours: still live, and the use keeps it alive.
+      clock += REQUEST_IDLE_MS - 1000;
+      expect((await check(started.requestHandle, [report()])).results[0].candidateHandle).to.equal(checked.results[0].candidateHandle);
+      clock += REQUEST_IDLE_MS - 1000;
+      const list = await prepare(started.requestHandle, [checked.results[0].candidateHandle]);
+      // Two hours without use: over, for every tool.
+      clock += REQUEST_IDLE_MS;
+      fake.requests.length = 0;
+      expect((await rejection(check(started.requestHandle, [report()]))).message).to.include('no longer active');
+      expect((await rejection(add(list.listHandle, [additionOf(report(), checked.results[0].candidateHandle)]))).message).to.include('no longer active');
+      expect(fake.requests).to.deep.equal([]);
+    });
+  });
+
+  describe('a request carried across invocations', function () {
+    it('is continued by a new invocation of the same approval, and keeps one attempt per email across them', async function () {
+      // Invocation one begins and checks.
+      const friday = report({ ref: 2, subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const started = await begin();
+      const handles = (await check(started.requestHandle, [report(), friday])).results.map(result => result.candidateHandle);
+
+      // Invocation two fixes the list from what invocation one stored.
+      const second = await invocation();
+      const list = await second('prepare_email_review', { requestHandle: started.requestHandle, candidateHandles: handles });
+      expect(list).to.include({ child: 'Maya', emailCount: 2, decisionToSend: 'approvedList' });
+
+      // Invocation one sends the first email and gets no answer: its attempt is frozen in storage.
+      fake.requests.length = 0;
+      fake.script('add', 'no_reply', 'no_reply', 'no_reply');
+      const unanswered = await add(list.listHandle, [additionOf(report(), handles[0])]);
+      expect(unanswered.results[0]).to.include({ outcome: 'uncertain' });
+
+      // Invocation three sends both: the first under the same attempt, the second under its own.
+      const third = await invocation();
+      const added = await third('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList',
+        items: [additionOf(report(), handles[0]), additionOf(friday, handles[1])] });
+      expect(added).to.include({ child: 'Maya', added: 2, complete: true });
+      const attempts = fake.requestsTo('add').map(request => request.body.attemptId);
+      expect(attempts).to.have.length(5);
+      expect(new Set(attempts.slice(0, 4)).size).to.equal(1);
+      expect(attempts[4]).to.not.equal(attempts[0]);
+      // The finished request is over for every invocation.
+      expect((await rejection(add(list.listHandle, [additionOf(report(), handles[0])]))).message).to.include('no longer active');
+    });
+
+    it('stores no email content, address or name: only keys, digests and codes', async function () {
+      const forward = report({ ref: 2, subject: 'Speech session notes', senderAddress: 'dana@clinic.example',
+        forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-10T09:15', internetMessageId: undefined });
+      const { handles, list } = await reviewed([report(), forward]);
+      fake.script('add', { status: 400, data: { code: 'VALIDATION_ERROR', error: 'text: must be plain text' } });
+      const result = await add(list.listHandle, [additionOf(report(), handles[0]), additionOf(forward, handles[1])]);
+      expect(result).to.include({ added: 1, failed: 1 });
+
+      const stored = [...rows.stored(CONNECTION_ID, CHILD_ID)];
+      const kept = JSON.stringify(stored).toLowerCase();
+      for (const content of ['rivera@lincoln.example', 'dana@clinic.example', "maya's day", 'tuesday', 'speech session',
+        'ms. rivera', TEXT.toLowerCase(), 'tuesday-1@mail.lincoln.example', LINDSEY, SAM, 'pat@family.example', 'maya', 'thompson']) {
+        expect(kept, content).to.not.include(content);
+      }
+      // A ref is kept under its number, and an outcome as codes.
+      expect(stored.map(([suffix]) => suffix).filter(suffix => /#ref#\d+$/.test(suffix))).to.have.length(2);
+      const outcomes = stored.map(([, row]) => row).filter(row => row.status === 'failed' || row.status === 'added');
+      expect(outcomes.map(row => row.outcomeCode || row.journalEntryId).sort()).to.deep.equal(['VALIDATION_ERROR', 'journal_entry_1']);
     });
   });
 
   describe('prepare_email_review', function () {
     it('fixes the list, names the child and the audience, and closes discovery', async function () {
       const started = await begin();
-      const friday = report({ ref: 'friday', subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const friday = report({ ref: 2, subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
       const checked = await check(started.requestHandle, [report(), friday]);
       const handles = checked.results.map(result => result.candidateHandle);
 
@@ -476,7 +716,7 @@ describe('Email import tools', function () {
       expect(list).to.include({ child: 'Maya', emailCount: 2, reviewMode: 'review', decisionToSend: 'approvedList' });
       expect(list.audience).to.equal(started.sharingNotice);
       expect(list.listHandle).to.match(/^review_list_/);
-      expect((await rejection(check(started.requestHandle, [report({ ref: 'more', subject: 'More' })]))).message).to.include('already fixed');
+      expect((await rejection(check(started.requestHandle, [report({ ref: 3, subject: 'More' })]))).message).to.include('already fixed');
 
       // The parent asks to leave one out: a changed list is a new list, and the old handle is dead.
       const shorter = await prepare(started.requestHandle, [handles[1]]);
@@ -486,8 +726,36 @@ describe('Email import tools', function () {
       expect(fake.requestsTo('add')).to.deep.equal([]);
     });
 
+    it('holds at most 2000 emails on one list', async function () {
+      const requests = new ImportRequests({ rows, connectionId: CONNECTION_ID, now: () => new Date(clock) });
+      rows.select(CONNECTION_ID, CHILD_ID);
+      const request = await requests.begin(CHILD_ID, {
+        permissionVersion: 'pv-1', reviewMode: 'review', requestInstant: new Date(clock), timeZone: ZONE,
+        receivedFrom: '2026-09-19T04:00:00Z', receivedThrough: '2026-12-19T14:30:45Z', parentAddresses: new Set([LINDSEY])
+      });
+      // The candidates a run of checks would have stored, held on the request as read.
+      const candidateHandles = [];
+      for (let index = 0; index <= MAX_LIST_SIZE; index++) {
+        const candidate = requests.newCandidate(request, { ref: index + 1, nearKeys: [], forwarded: false });
+        request.candidates.set(candidate.handle, candidate);
+        candidateHandles.push(candidate.handle);
+      }
+      expect(MAX_LIST_SIZE).to.equal(2000);
+      const refused = await rejection(requests.freezeList(request, candidateHandles));
+      expect(refused).to.be.instanceOf(ImportStateError);
+      expect(refused.message).to.include('at most 2000 emails');
+      expect(request.list).to.equal(null);
+      // A list of exactly 2000 is fixed whole, and reads back whole.
+      const list = await requests.freezeList(request, candidateHandles.slice(0, MAX_LIST_SIZE));
+      expect(list.candidateHandles).to.have.length(MAX_LIST_SIZE);
+      const live = await requests.resolveList(list.handle, { selectedChildId: CHILD_ID });
+      expect(live.list.candidateHandles).to.deep.equal(candidateHandles.slice(0, MAX_LIST_SIZE));
+      const { inputSchema } = registry.getToolDefinitions().find(tool => tool.name === 'prepare_email_review');
+      expect(inputSchema.properties.candidateHandles.maxItems).to.equal(MAX_LIST_SIZE);
+    });
+
     it('AC-REVIEW-02: an email left off a list, or on a list the parent declined, is new again in a later request', async function () {
-      const friday = report({ ref: 'friday', subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const friday = report({ ref: 2, subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
       const first = await begin();
       const firstHandles = (await check(first.requestHandle, [report(), friday])).results.map(result => result.candidateHandle);
       // The parent leaves Tuesday off, then answers no to the list that is left: nothing is added.
@@ -512,7 +780,7 @@ describe('Email import tools', function () {
 
   describe('add_email_journal_entries', function () {
     it('adds each approved email once, in order, from the values its handle was checked with', async function () {
-      const forward = report({ ref: 'fwd', subject: 'Speech session notes', senderAddress: 'dana@clinic.example',
+      const forward = report({ ref: 2, subject: 'Speech session notes', senderAddress: 'dana@clinic.example',
         forwarded: true, forwardedFrom: SAM, arrivedAt: '2026-12-10T09:15', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), forward]);
       const result = await add(list.listHandle, [additionOf(report(), handles[0]), additionOf(forward, handles[1], { senderName: undefined })]);
@@ -550,7 +818,7 @@ describe('Email import tools', function () {
       expect((await add(list.listHandle, [item], 'approvedList')).added).to.equal(1);
 
       // A request the parent began with "don't ask me" skips the question once, and only as skipOnce.
-      const skipping = await reviewed([report({ ref: 'wed', subject: "Maya's day – Wednesday", internetMessageId: '<wed@lincoln>' })], { reviewMode: 'skipOnce' });
+      const skipping = await reviewed([report({ ref: 2, subject: "Maya's day – Wednesday", internetMessageId: '<wed@lincoln>' })], { reviewMode: 'skipOnce' });
       expect(skipping.list).to.include({ reviewMode: 'skipOnce', decisionToSend: 'skipOnce' });
       const wednesday = additionOf(report({ subject: "Maya's day – Wednesday" }), skipping.handles[0]);
       expect((await rejection(add(skipping.list.listHandle, [wednesday], 'approvedList'))).message).to.include('Send decision "skipOnce"');
@@ -560,14 +828,14 @@ describe('Email import tools', function () {
     });
 
     it('AC-REVIEW-04: in skipOnce mode still checks every email, fixes the list and binds each item to what was checked', async function () {
-      const saved = report({ ref: 'saved', subject: 'Already imported', arrivedAt: '2026-12-14T19:01:02Z', internetMessageId: undefined });
+      const saved = report({ ref: 2, subject: 'Already imported', arrivedAt: '2026-12-14T19:01:02Z', internetMessageId: undefined });
       fake.save(saved);
-      const friday = report({ ref: 'friday', subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const friday = report({ ref: 3, subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
       const started = await begin({ reviewMode: 'skipOnce' });
       expect(started.reviewMode).to.equal('skipOnce');
       const checked = await check(started.requestHandle, [report(), saved, friday]);
       // An email already in the journal comes back omit, with no handle to add it by.
-      expect(checked.results[1]).to.deep.equal({ ref: 'saved', status: 'omit' });
+      expect(checked.results[1]).to.deep.equal({ ref: 2, status: 'omit' });
       const [tuesdayHandle, , fridayHandle] = checked.results.map(item => item.candidateHandle);
       // The list is fixed with the Tuesday email alone; nothing off it can be added.
       expect((await rejection(add('review_list_none', [additionOf(report(), tuesdayHandle)], 'skipOnce'))).message).to.include('no longer active');
@@ -601,7 +869,7 @@ describe('Email import tools', function () {
     });
 
     it('refuses an item that is not the email that was checked, without sending it', async function () {
-      const friday = report({ ref: 'friday', subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
+      const friday = report({ ref: 2, subject: 'Friday notes', arrivedAt: '2026-12-11T19:00:20Z', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), friday]);
       const wrong = await add(list.listHandle, [
         additionOf(report(), handles[0], { subject: 'Picture day is Thursday' }),
@@ -646,8 +914,8 @@ describe('Email import tools', function () {
     });
 
     it('tells a save that never happened from one that may have', async function () {
-      const second = report({ ref: 'b', subject: 'B', internetMessageId: undefined });
-      const third = report({ ref: 'c', subject: 'C', internetMessageId: undefined });
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const third = report({ ref: 3, subject: 'C', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), second, third]);
       const unavailable = { status: 503, data: { code: 'EMAIL_IMPORT_UNAVAILABLE', saved: false } };
       fake.script('add',
@@ -670,7 +938,7 @@ describe('Email import tools', function () {
     });
 
     it('waits for another copy of the same email, then omits it or reports it busy', async function () {
-      const second = report({ ref: 'b', subject: 'B', internetMessageId: undefined });
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), second]);
       const busy = { status: 503, data: { code: 'EMAIL_IMPORT_BUSY', saved: false } };
       fake.script('add', busy, { status: 200, data: { status: 'omit' } }, busy, busy, busy, busy);
@@ -686,8 +954,8 @@ describe('Email import tools', function () {
     });
 
     it('reports a wait the host cancelled as not saved, and keeps an earlier answer as already reported', async function () {
-      const second = report({ ref: 'b', subject: 'B', internetMessageId: undefined });
-      const third = report({ ref: 'c', subject: 'C', internetMessageId: undefined });
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const third = report({ ref: 3, subject: 'C', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), second, third]);
       const items = [additionOf(report(), handles[0]), additionOf(second, handles[1]), additionOf(third, handles[2])];
       expect(await add(list.listHandle, [items[2]])).to.include({ added: 1, complete: false });
@@ -706,7 +974,7 @@ describe('Email import tools', function () {
     });
 
     it('stops the call when the child\'s imports are saturated, waiting as the API asks', async function () {
-      const second = report({ ref: 'b', subject: 'B', internetMessageId: undefined });
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), second]);
       const saturated = { status: 429, data: { code: 'EMAIL_IMPORT_SATURATED', saved: false }, headers: { 'retry-after': '5' } };
       fake.script('add', saturated, saturated, saturated);
@@ -719,8 +987,8 @@ describe('Email import tools', function () {
     });
 
     it('never retries a refused payload, and ends the request when authority is lost', async function () {
-      const second = report({ ref: 'b', subject: 'B', internetMessageId: undefined });
-      const third = report({ ref: 'c', subject: 'C', internetMessageId: undefined });
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const third = report({ ref: 3, subject: 'C', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), second, third]);
       fake.script('add',
         { status: 400, data: { code: 'VALIDATION_ERROR', error: 'text: must be plain text' } },
@@ -730,12 +998,12 @@ describe('Email import tools', function () {
       // The switch was turned off mid-run: this email and the rest are not added, and the parent is told why.
       expect(result.results[1]).to.include({ outcome: 'failed', retryable: false });
       expect(result.results[2]).to.include({ outcome: 'not_attempted' });
-      expect(result).to.include({ ended: true, message: 'Turn on Let AI tools make changes in AI Tool Access.', complete: false });
+      expect(result).to.include({ ended: true, message: CHANGES_OFF, complete: false });
       expect(fake.requestsTo('add')).to.have.length(2);
       expect((await rejection(add(list.listHandle, [additionOf(third, handles[2])]))).message).to.include('no longer active');
 
       // A stale permission version and a reused attempt with other content end or fail without a retry.
-      const next = await reviewed([report({ ref: 'd', subject: 'D', internetMessageId: undefined }), report({ ref: 'e', subject: 'E', internetMessageId: undefined })]);
+      const next = await reviewed([report({ ref: 2, subject: 'D', internetMessageId: undefined }), report({ ref: 3, subject: 'E', internetMessageId: undefined })]);
       fake.script('add',
         { status: 409, data: { code: 'EMAIL_IMPORT_ATTEMPT_CONFLICT', error: 'This attempt was already used with different content' } },
         { status: 409, data: { code: 'MCP_PERMISSION_STALE' } });
@@ -747,18 +1015,18 @@ describe('Email import tools', function () {
       expect(fake.requestsTo('add')).to.have.length(2);
       expect((await rejection(add(next.list.listHandle, [additionOf(report({ subject: 'E' }), next.handles[1])]))).message).to.include('no longer active');
 
-      // The token expires or is revoked between two additions: the rest is not sent, and the parent is told to renew it.
-      const last = await reviewed([report({ ref: 'f', subject: 'F', internetMessageId: undefined }), report({ ref: 'g', subject: 'G', internetMessageId: undefined })]);
+      // The token expires or is revoked between two additions: the rest is not sent, and the parent is told to connect again.
+      const last = await reviewed([report({ ref: 2, subject: 'F', internetMessageId: undefined }), report({ ref: 3, subject: 'G', internetMessageId: undefined })]);
       fake.script('add', { status: 401, data: { error: 'Invalid or expired token' } });
       const expired = await add(last.list.listHandle, [additionOf(report({ subject: 'F' }), last.handles[0]), additionOf(report({ subject: 'G' }), last.handles[1])]);
       expect(expired.results.map(item => item.outcome)).to.deep.equal(['failed', 'not_attempted']);
       expect(expired).to.include({ ended: true, added: 0 });
-      expect(expired.message).to.include('no longer valid');
+      expect(expired.message).to.equal(CONNECTION_ENDED_MESSAGE);
       expect(fake.requestsTo('add')).to.have.length(1);
     });
 
     it('starts no email with under ten seconds left, and stops when the host cancels', async function () {
-      const second = report({ ref: 'b', subject: 'B', internetMessageId: undefined });
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
       const { handles, list } = await reviewed([report(), second]);
       const items = [additionOf(report(), handles[0]), additionOf(second, handles[1])];
       // The first save takes 30 of the call's 45 seconds, leaving 9 after the 6 already gone.
@@ -777,6 +1045,136 @@ describe('Email import tools', function () {
       expect(cancelled.results[1]).to.include({ outcome: 'uncertain' });
       expect(cancelled).to.include({ added: 0, uncertain: 1 });
       expect(fake.requestsTo('add')).to.have.length(2);
+    });
+
+    it('sends nothing more once the call\'s stored record stops saying it is running, and a later call adds the rest', async function () {
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const third = report({ ref: 3, subject: 'C', internetMessageId: undefined });
+      const { handles, list } = await reviewed([report(), second, third]);
+      const items = [additionOf(report(), handles[0]), additionOf(second, handles[1]), additionOf(third, handles[2])];
+      // The record says running before the first email, and cancelled before the second.
+      const running = [true, false];
+      const stopped = await add(list.listHandle, items, 'approvedList', { confirmRunning: async () => running.shift() ?? false });
+      expect(stopped.results.map(item => item.outcome)).to.deep.equal(['added', 'not_attempted', 'not_attempted']);
+      expect(stopped.results[1].reason).to.include('cancelled');
+      expect(stopped).to.include({ added: 1, notAttempted: 2, complete: false });
+      expect(fake.requestsTo('add')).to.have.length(1);
+
+      // The retry in a new call reports the first from what was stored, and adds the rest.
+      const retried = await add(list.listHandle, items);
+      expect(retried.results[0]).to.deep.equal({
+        candidateHandle: handles[0], outcome: 'added', journalEntryId: 'journal_entry_1', date: '2026-12-15', analysis: 'pending', alreadyReported: true
+      });
+      expect(retried.results.slice(1).map(item => item.outcome)).to.deep.equal(['added', 'added']);
+      expect(retried).to.include({ added: 2, complete: true });
+      expect(fake.requestsTo('add')).to.have.length(3);
+    });
+
+    it('reports a refusal answered in an earlier call by its stored code', async function () {
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const { handles, list } = await reviewed([report(), second]);
+      fake.script('add', { status: 400, data: { code: 'VALIDATION_ERROR', error: 'text: must be plain text' } }, 'no_reply', 'no_reply', 'no_reply');
+      const items = [additionOf(report(), handles[0]), additionOf(second, handles[1])];
+      expect((await add(list.listHandle, items)).results.map(item => item.outcome)).to.deep.equal(['failed', 'uncertain']);
+      const again = await add(list.listHandle, items);
+      expect(again.results[0]).to.deep.equal({
+        candidateHandle: handles[0], outcome: 'failed', retryable: false,
+        reason: 'VillageMetrics refused this email (VALIDATION_ERROR). It was not saved.', alreadyReported: true
+      });
+      expect(again).to.include({ added: 1, failed: 0, complete: true });
+      // The refused email was not sent again.
+      expect(fake.requestsTo('add')).to.have.length(5);
+    });
+
+    it('keeps an email uncertain when the import ends after a request of it got no answer in the same call', async function () {
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const { handles, list } = await reviewed([report(), second]);
+      // The first request may have saved it; the retry is refused because changes were turned off.
+      fake.script('add', 'no_reply', { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } });
+      const result = await add(list.listHandle, [additionOf(report(), handles[0]), additionOf(second, handles[1])]);
+      expect(result.results[0]).to.deep.equal({ candidateHandle: handles[0], outcome: 'uncertain', saved: 'unknown', reason: UNCONFIRMED_AT_END });
+      expect(result.results[1]).to.include({ outcome: 'not_attempted' });
+      expect(result).to.include({ ended: true, message: CHANGES_OFF, added: 0, failed: 0, uncertain: 1, notAttempted: 1, complete: false });
+      expect(fake.requestsTo('add')).to.have.length(2);
+      expect(new Set(fake.requestsTo('add').map(request => request.body.attemptId)).size).to.equal(1);
+    });
+
+    it('keeps an email left uncertain by an earlier call uncertain when the import ends, sent or not', async function () {
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const { handles, list } = await reviewed([report(), second]);
+      const items = [additionOf(report(), handles[0]), additionOf(second, handles[1])];
+      // Call one: both unanswered, three times each.
+      fake.script('add', ...new Array(6).fill('no_reply'));
+      expect((await add(list.listHandle, items)).results.map(item => item.outcome)).to.deep.equal(['uncertain', 'uncertain']);
+
+      // Call two: the first resend meets an ended connection; the second is then not sent at all.
+      fake.script('add', { status: 401, data: { error: 'Invalid or expired token' } });
+      const ended = await add(list.listHandle, items);
+      expect(ended.results).to.deep.equal([
+        { candidateHandle: handles[0], outcome: 'uncertain', saved: 'unknown', reason: UNCONFIRMED_AT_END },
+        { candidateHandle: handles[1], outcome: 'uncertain', saved: 'unknown', reason: UNCONFIRMED_AT_END }
+      ]);
+      expect(ended).to.include({ ended: true, message: CONNECTION_ENDED_MESSAGE, uncertain: 2, failed: 0, notAttempted: 0 });
+      expect(fake.requestsTo('add')).to.have.length(7);
+    });
+
+    it('keeps an email left uncertain by an earlier call uncertain when a later call stops before resending it', async function () {
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const { handles, list } = await reviewed([report(), second]);
+      const items = [additionOf(report(), handles[0]), additionOf(second, handles[1])];
+      fake.script('add', 'no_reply', 'no_reply', 'no_reply');
+      expect((await add(list.listHandle, [items[0]])).results[0]).to.include({ outcome: 'uncertain', saved: 'unknown' });
+
+      // The call's record says it was cancelled before anything is sent.
+      const stopped = await add(list.listHandle, items, 'approvedList', { confirmRunning: async () => false });
+      expect(stopped.results[0]).to.include({ outcome: 'uncertain', saved: 'unknown' });
+      expect(stopped.results[0].reason).to.include('Send it again with the same list handle');
+      expect(stopped.results[1]).to.include({ outcome: 'not_attempted' });
+      expect(stopped).to.include({ uncertain: 1, notAttempted: 1, complete: false });
+      expect(fake.requestsTo('add')).to.have.length(3);
+    });
+
+    it('keeps what a call confirmed when another conversation ends the request partway through it', async function () {
+      const mails = [1, 2, 3].map(ref => report({ ref, subject: `Day ${ref}`, internetMessageId: `<day-${ref}@mail.lincoln.example>` }));
+      const { handles, list } = await reviewed(mails);
+      const items = mails.map((mail, index) => additionOf(mail, handles[index]));
+      // While the API is saving the second email, another conversation of the approval begins a new import.
+      const other = await invocation();
+      fake.script('add', undefined, async () => { await other('begin_email_import', { childId: CHILD_ID }); return undefined; });
+
+      const result = await add(list.listHandle, items);
+      // Both saves the API confirmed are reported, the second from its answer alone; the third was never sent.
+      expect(result.results.map(item => item.outcome)).to.deep.equal(['added', 'added', 'not_attempted']);
+      expect(result.results[1].journalEntryId).to.be.a('string');
+      expect(result.results[2].reason).to.include('ended before this email was sent');
+      expect(result).to.include({ added: 2, notAttempted: 1, complete: false, ended: true });
+      expect(result.message).to.include('no longer active');
+      expect(fake.requestsTo('add')).to.have.length(2);
+      // The earlier list is gone for good; the new request checks the saved emails as already there.
+      expect((await rejection(add(list.listHandle, [items[2]]))).message).to.include('no longer active');
+    });
+
+    it('tells the assistant to report an outcome it is shown again when the first answer never reached it', function () {
+      const { description } = registry.getToolDefinitions().find(tool => tool.name === 'add_email_journal_entries');
+      expect(description).to.include('If that answer never reached you (the call was cancelled, timed out or lost), this is its outcome: report and count it now.');
+    });
+
+    it('runs calls sent together on one request, and the last to finish reports the list complete', async function () {
+      const mails = [1, 2, 3, 4].map(ref => report({ ref, subject: `Day ${ref}`, internetMessageId: `<day-${ref}@mail.lincoln.example>` }));
+      const started = await begin();
+      // Two checks at once: both advance the request, so one starts over on what the other stored.
+      const checked = await Promise.all([check(started.requestHandle, mails.slice(0, 2)), check(started.requestHandle, mails.slice(2))]);
+      const handles = checked.flatMap(answer => answer.results.map(result => result.candidateHandle));
+      expect(checked.flatMap(answer => answer.results.map(result => result.status))).to.deep.equal(['new', 'new', 'new', 'new']);
+      const list = await prepare(started.requestHandle, handles);
+      const items = mails.map((mail, index) => additionOf(mail, handles[index]));
+
+      const added = await Promise.all([add(list.listHandle, items.slice(0, 2)), add(list.listHandle, items.slice(2))]);
+      expect(added.map(answer => answer.added)).to.deep.equal([2, 2]);
+      expect(added.filter(answer => answer.complete)).to.have.length.at.least(1);
+      expect(fake.requestsTo('add')).to.have.length(4);
+      // The list is done, so its request is over.
+      expect((await rejection(add(list.listHandle, [items[0]]))).message).to.include('no longer active');
     });
   });
 });

@@ -74,21 +74,26 @@ export class ToolRegistry {
   }
 
   /**
-   * Add the email import tools (src/emailImport/index.js). Only the stdio server calls this,
-   * and only for a parent's personal MCP token: the library and schema-only modes keep their
-   * tool set unchanged and never load the import module. A closed tool list still applies.
+   * Add the email import tools (src/emailImport/index.js). Only the hosted function does this,
+   * for one request's approval: the stdio server, the library and the schema-only modes keep
+   * their tool set unchanged and never load the import module. A closed tool list still applies.
    *
-   *   await toolRegistry.registerEmailImportTools();
+   *   registry.addEmailImportTools(createEmailImportTools(sessions, registry.apiOptions, { rows, grant }));
+   *   await registry.registerEmailImportTools({ rows, grant });      // the same, loading the module on demand
    */
-  async registerEmailImportTools(environment) {
-    const { createEmailImportTools } = await import('../emailImport/index.js');
-    this.toolInstances.emailImport = createEmailImportTools(this.sessionManager, this.apiOptions, environment);
-    for (const instance of this.toolInstances.emailImport) {
+  addEmailImportTools(tools) {
+    this.toolInstances.emailImport = tools;
+    for (const instance of tools) {
       const { name } = instance.constructor.definition;
       if (this.allowedTools !== undefined && !this.allowedTools.includes(name)) continue;
       this.privateArgumentTools.add(name);
       this.registerToolClass(instance.constructor, instance);
     }
+  }
+
+  async registerEmailImportTools(environment) {
+    const { createEmailImportTools } = await import('../emailImport/index.js');
+    this.addEmailImportTools(createEmailImportTools(this.sessionManager, this.apiOptions, environment));
   }
 
   /** Whether a tool's arguments may appear in logs. */

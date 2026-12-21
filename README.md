@@ -53,15 +53,15 @@ const result = await mcpCore.executeTool('get_medication_analysis', {
 - **Journal Search**: Semantic search of journal entries with 97% data reduction
 - **Journal Details**: Get full journal entries with core or detailed analysis
 - **Analysis Tools**: Pre-computed behavioral insights and data analysis
-- **Email Import** (MCP server mode only): add emails from a school or therapist to a child's journal
+- **Email Import** (hosted function only): add emails from a school or therapist to a child's journal
 
 ### Email Import
 
 Four tools let a parent's AI assistant add emails about their child to the journal: `begin_email_import`, `check_email_imports`, `prepare_email_review` and `add_email_journal_entries`. The assistant reads the mailbox with its own mail connection; this package never does. It checks each email against the journal by identity keys computed here (`src/emailImport/identity.js`), fixes the list the parent decides on, and submits approved emails one at a time. The API authorizes every check and every addition.
 
-- They exist only in MCP server mode with a parent's or guardian's own token, and only work once that parent has turned on **Let AI tools make changes** in AI Tool Access. Library mode, schema-only mode and the system token never list them.
+- They are offered only by the hosted function (`hosted/`), to a parent or guardian who has approved Claude, and only work once that parent has turned on **Let Claude make changes** for it. The installed server, library mode, schema-only mode and the system token never list them. An import in progress is kept in the `assistant_tool_state` table (`src/emailImport/importRequests.js`), as fingerprints, digests and outcome codes only.
 - The rules the assistant follows are one versioned text file, `src/emailImport/workflowRules.txt`. Each tool's description is a section of it, and `begin_email_import` returns the rest. Raise its `Version:` line whenever a rule changes.
-- The search period and each forwarded report's time are read in the computer's time zone. On a host whose zone is UTC or unset, `begin_email_import` refuses and tells the parent to set `TZ` (for example `"env": {"TZ": "America/New_York"}`) in the server's configuration.
+- The search period and each forwarded report's time are read in the time zone the parent's device reported when the permission was turned on, kept with the approval. With no valid zone there, `begin_email_import` refuses and tells the parent to check the device's time zone and turn the permission off and on again.
 - Tool arguments for these four tools carry email content and are not logged at any level.
 
 For detailed technical information, see [docs/design.md](docs/design.md).
@@ -93,24 +93,25 @@ Mocha does not start under Node 26; use Node 20 or 22, as CI does.
 
 ### Email Import Tests
 
-`npm test` covers the import tools against a stand-in API (`test/emailImport/`). Two more checks run against the real API, loaded from a checkout beside this one and served in the test process, so they work on a branch before it is deployed. Both write to development under test children and erase them afterwards.
+`npm test` covers the import tools against a stand-in API (`test/emailImport/`). The import tools are offered only by the hosted function, so their checks against the real API are in the hosted live suite: the API is loaded from a checkout beside this one and served in the test process, with the function's handler in front of it, so they work on a branch before it is deployed. They write to development under test children and erase them afterwards.
 
 ```bash
-export AWS_PROFILE=vmdev
+export AWS_PROFILE=vmdev      # Node 22
 
-# The tools and the stdio server against the real API: adds, repeats, two parents at once,
-# refusals. Needs openssl. About two minutes.
-VM_API_CHECKOUT=../api npm run test:email-import-live
+# The hosted tools against the real API, the import included: adds, repeats, two parents at
+# once, refusals, permission changes, cancellation and a child's deletion. Needs openssl.
+# About twelve minutes.
+VM_API_CHECKOUT=../api npm run test:hosted-live
 
 # The same, plus one paid case (a few cents): added emails go through the journal worker,
 # and the Feed and the day's scores are compared before and after repeated searches.
-VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service npm run test:email-import-live
+VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service npm run test:hosted-live
 
-# The assistant exercise: serves the stdio server and a synthetic mailbox over local HTTP so a
+# The assistant exercise: serves the hosted tools and a synthetic mailbox over local HTTP so a
 # real model can be asked to import mail, records every tool call and every body sent to the
 # API, and can answer an import request with a failure on demand. Run it after changing
 # workflowRules.txt. See the header of the file.
-VM_API_CHECKOUT=../api node test/live/assistantExerciseBridge.js
+VM_API_CHECKOUT=../api node hosted/test/live/assistantExerciseBridge.js
 ```
 
 ### Generate Example Responses

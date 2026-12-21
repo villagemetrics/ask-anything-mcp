@@ -2,13 +2,15 @@ import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import * as identity from '../identity.js';
 import { refusalMessage } from '../importApi.js';
-import { ImportStateError, isSameOriginal } from '../importRequests.js';
+import { ImportStateError, isSameOriginal, sha256 } from '../importRequests.js';
+import { liveRequest, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
 import { MAX_AGE_MS, PeriodError, resolveArrivalInstant } from '../searchPeriod.js';
 import { loadWorkflowRules } from '../workflowRules.js';
 
 const logger = createLogger('CheckEmailImportsTool');
 
 const MAX_ITEMS = 25;
+const MAX_REF = 999999;
 // An item may come back unchecked three times in all: once, then resent at most twice more.
 const MAX_UNCHECKED = 3;
 // One mailbox address, as the API accepts it on an addition.
@@ -26,8 +28,9 @@ class ItemFailure extends Error {}
 
 /**
  * Checks found emails against the child's import history. Only keys computed here cross to
- * the API. An email that comes back new gets a candidate handle bound to the sender, subject
- * and arrival time it was checked with; nothing unchecked ever gets a handle.
+ * the API, and only keys and a digest are stored: the sender, subject and arrival time are
+ * held in memory for this call alone. An email that comes back new gets a candidate handle
+ * bound to the values it was checked with; nothing unchecked ever gets a handle.
  */
 export class CheckEmailImportsTool {
   constructor(context) {
@@ -49,7 +52,7 @@ export class CheckEmailImportsTool {
               type: 'object',
               additionalProperties: false,
               properties: {
-                ref: { type: 'string', minLength: 1, maxLength: 100, description: 'Your own short label for this email, unique in this request.' },
+                ref: { type: 'integer', minimum: 1, maximum: MAX_REF, description: 'Your own number for this email, unique in this request: 1, 2, 3 and so on. Never text.' },
                 senderAddress: { type: 'string', description: 'The sender\'s email address alone, without a display name.' },
                 subject: { type: 'string', description: 'The subject as received. Empty if there is none.' },
                 arrivedAt: { type: 'string', description: 'Mailbox arrival time as a UTC instant, e.g. 2026-12-01T15:04:31Z. For a forward: the original\'s sent time from the forwarded block, without an offset if the block shows none.' },
@@ -67,21 +70,27 @@ export class CheckEmailImportsTool {
   }
 
   async execute(args, session, call) {
+    assertToolAllowed(this.context.allowedTools, this.constructor.definition.name);
+    return startingOverWhenBusy(() => this.run(args, session, call));
+  }
+
+  async run(args, session, call) {
     const { context } = this;
-    assertToolAllowed(context.allowedTools, this.constructor.definition.name);
     const { requestHandle, items } = args || {};
-    const request = context.requests.resolve(requestHandle, session, context.credential);
+    const request = await liveRequest(context, session, () => context.requests.resolve(requestHandle, session));
     if (request.discoveryClosed) {
       throw new ImportStateError('The list for this request is already fixed, so no more emails can be checked. To look for other emails, call begin_email_import again.');
     }
     if (!Array.isArray(items) || items.length < 1 || items.length > MAX_ITEMS) throw new Error(`items must hold 1 to ${MAX_ITEMS} emails`);
     const refs = items.map(item => item?.ref);
-    if (refs.some(ref => typeof ref !== 'string' || !ref) || new Set(refs).size !== refs.length) {
-      throw new Error('Every item needs its own ref, unique in this call');
+    if (refs.some(ref => !Number.isInteger(ref) || ref < 1 || ref > MAX_REF) || new Set(refs).size !== refs.length) {
+      throw new Error('Every item needs its own ref: a whole number, unique in this call');
     }
     const budget = context.budgetFor(call);
 
     const results = new Array(items.length);
+    // What this call adds to the stored request, written once after the API has answered.
+    const changes = { candidates: [], superseded: [], unchecked: [] };
     // Items to send, in sending order: directly received copies before forwards, so a received copy is the one kept.
     const queue = [];
     const order = items.map((item, index) => index).sort((a, b) => Number(items[a].forwarded === true) - Number(items[b].forwarded === true));
@@ -119,23 +128,26 @@ export class CheckEmailImportsTool {
 
     let ended;
     if (queue.length > 0) {
-      const answer = await context.api.check(request.childId,
+      let answer = await context.api.check(request.childId,
         queue.map(({ checked }) => ({ ...(checked.exactKey ? { exactKey: checked.exactKey } : {}), nearKeys: checked.nearKeys })), budget);
+      // The permission changed since this request began: what it found is not approved under the new one.
+      if (answer.outcome === 'checked' && answer.permissionVersion !== request.permissionVersion) answer = { outcome: 'ended', stop: 'stale' };
       if (answer.outcome === 'ended') {
-        context.requests.end(request);
+        await context.requests.end(request);
         ended = refusalMessage(answer.stop, answer.code, request.childLabel);
       }
       queue.forEach((entry, position) => {
         const ref = items[entry.index].ref;
-        const result = this.settle(request, entry, ref, answer, position);
+        const result = this.settle(request, entry, ref, answer, position, changes);
         results[entry.index] = result;
         // A second copy in the same call shares its original's fate, and is never itself new.
         for (const duplicate of entry.duplicates) {
           const copy = { ...result, ref: items[duplicate].ref };
           if (result.status === 'new') results[duplicate] = { ref: copy.ref, status: 'omit' };
-          else results[duplicate] = result.status === 'unchecked' && !ended ? this.withResendLimit(request, copy) : copy;
+          else results[duplicate] = result.status === 'unchecked' && !ended ? this.withResendLimit(request, copy, changes) : copy;
         }
       });
+      if (!ended) await context.requests.recordChecks(request, changes);
     }
 
     const counts = results.reduce((tally, result) => ({ ...tally, [result.status]: (tally[result.status] || 0) + 1 }), {});
@@ -158,7 +170,7 @@ export class CheckEmailImportsTool {
 
     if (forwarded) {
       const forwardedFrom = typeof item.forwardedFrom === 'string' ? identity.normalizeSenderAddress(item.forwardedFrom) : '';
-      if (!request.parentAddresses.has(forwardedFrom)) {
+      if (!request.parentAddressDigests.has(sha256(forwardedFrom))) {
         throw new ItemFailure('This was not forwarded from the email address on the VillageMetrics account of one of the child\'s parents or guardians, so it cannot be imported as a forward.');
       }
     }
@@ -178,29 +190,27 @@ export class CheckEmailImportsTool {
     const messageId = !forwarded && typeof item.internetMessageId === 'string' ? identity.normalizeMessageId(item.internetMessageId) : '';
     const nearKeys = identity.windowNearKeys(request.childId, senderAddress, subject, arrivedAt);
     return {
-      senderAddress, subject, arrivedAtMs: arrivedAt.getTime(), forwarded,
+      valuesDigest: valuesDigestOf({ senderAddress, subject, arrivedAtMs: arrivedAt.getTime(), forwarded }), forwarded,
       ...(messageId ? { exactKey: identity.exactKey(request.childId, messageId) } : {}),
       nearKeys, nearKey: nearKeys[2]
     };
   }
 
   sameValues(candidate, checked) {
-    return candidate.senderAddress === checked.senderAddress && candidate.subject === checked.subject &&
-      candidate.arrivedAtMs === checked.arrivedAtMs && candidate.forwarded === checked.forwarded &&
-      candidate.exactKey === checked.exactKey;
+    return candidate.valuesDigest === checked.valuesDigest && candidate.exactKey === checked.exactKey;
   }
 
   /** One sent item's result from the API's answer. */
-  settle(request, entry, ref, answer, position) {
+  settle(request, entry, ref, answer, position, changes) {
     if (answer.outcome === 'rejected') return { ref, status: 'failed', reason: `VillageMetrics could not check this email as sent: ${answer.reason}` };
     if (answer.outcome === 'checked') {
       const status = answer.statuses[position];
       if (status === 'omit') return { ref, status: 'omit' };
       if (status === 'new') {
-        const candidate = this.context.requests.addCandidate(request, { ...entry.checked, ref, permissionVersion: answer.permissionVersion });
-        request.refs.set(ref, { ...request.refs.get(ref), candidate });
+        const candidate = this.context.requests.newCandidate(request, { ...entry.checked, ref });
+        changes.candidates.push(candidate);
         // The earlier handles stop working: a replaced forward's, and this ref's own from before a correction.
-        for (const earlier of entry.supersedes) earlier.superseded = true;
+        changes.superseded.push(...entry.supersedes);
         const replacedForward = entry.supersedes.find(earlier => earlier.ref !== ref);
         return { ref, status: 'new', candidateHandle: candidate.handle, ...(replacedForward ? { supersededRef: replacedForward.ref } : {}) };
       }
@@ -208,14 +218,13 @@ export class CheckEmailImportsTool {
     // Unavailable, missing from the answer, or no answer at all.
     if (answer.outcome === 'ended') return { ref, status: 'unchecked', reason: UNCHECKED_REASONS.ended, mayResend: false };
     const why = answer.outcome === 'unanswered' ? answer.reason : 'unavailable';
-    return this.withResendLimit(request, { ref, status: 'unchecked', reason: UNCHECKED_REASONS[why] || UNCHECKED_REASONS.unavailable });
+    return this.withResendLimit(request, { ref, status: 'unchecked', reason: UNCHECKED_REASONS[why] || UNCHECKED_REASONS.unavailable }, changes);
   }
 
   /** Count an unchecked answer against its ref: the assistant resends an item at most twice. */
-  withResendLimit(request, result) {
-    const entry = request.refs.get(result.ref) || {};
-    const uncheckedCount = (entry.uncheckedCount || 0) + 1;
-    request.refs.set(result.ref, { ...entry, uncheckedCount });
+  withResendLimit(request, result, changes) {
+    const uncheckedCount = (request.refs.get(result.ref)?.uncheckedCount || 0) + 1;
+    changes.unchecked.push(result.ref);
     return { ...result, mayResend: uncheckedCount < MAX_UNCHECKED };
   }
 }

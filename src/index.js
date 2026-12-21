@@ -151,12 +151,6 @@ async function main() {
   // This will exit(1) if token validation fails
   const { userContext } = await validateEnvironment();
 
-  // Email import is for a parent's own token in this interactive server only; the system
-  // token never gets its tools.
-  if (userContext.userId !== 'system') {
-    await toolRegistry.registerEmailImportTools();
-  }
-
   const transport = new StdioServerTransport();
   await server.connect(transport);
   

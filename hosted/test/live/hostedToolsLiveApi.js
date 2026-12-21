@@ -16,25 +16,18 @@
 // handshake Claude sends, and what it shows a parent when its renewal is refused, are seen
 // only when someone connects the real Claude.
 import { expect } from 'chai';
-import { Agent } from 'node:https';
 import { readFileSync } from 'node:fs';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { startLocalApi } from '../../../test/live/localApi.js';
-import { muteToolLogs } from '../../../src/utils/logger.js';
+import { randomUUID } from 'node:crypto';
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ToolRegistry } from '../../../src/tools/registry.js';
 import { SessionManager } from '../../../src/session/sessionManager.js';
-import { createHostedHandler } from '../../src/httpHandler.js';
-import { createExchangeClient } from '../../src/exchange.js';
+import { EMAIL_IMPORT_TOOL_NAMES } from '../../../src/emailImport/index.js';
 import { createSelectionStore, IDLE_SECONDS } from '../../src/selectionStore.js';
-import { loadConfig, MAX_MESSAGE_BYTES } from '../../src/config.js';
+import { MAX_MESSAGE_BYTES } from '../../src/config.js';
 import { TIMEOUT_MESSAGE, TOO_LARGE_MESSAGE } from '../../src/toolServer.js';
-import { albEvent, rpc, header, connectClaude, ToolError } from '../claudeStandIn.js';
+import { albEvent, rpc, header, ToolError } from '../claudeStandIn.js';
+import { hostedLive, TABLE } from './hostedLiveHarness.js';
 
-muteToolLogs();
-
-const TABLE = 'assistant_tool_state';
 const ENDED = 'This VillageMetrics connection has ended. Choose Connect again in Claude.';
 const NO_CHILD = 'No child selected. Please use the "select_child" tool first.';
 const ERAS = [['legacy', 'the earlier protocol'], ['auto', 'the 2026-07-28 protocol']];
@@ -44,13 +37,13 @@ const DEVICE_INSTRUCTION = /\b(install|reinstall|npx|npm|restart|upgrade|new ver
 describe('Hosted tools against the real API', function () {
   this.timeout(180000);
 
+  let live;            // the API in this process and the function in front of it (hostedLiveHarness.js)
   let api;             // the API, served in this process
   let connectSite;     // the API's own helper that signs a parent in and approves Claude
   let secrets;         // the API's credential hashing, to find a credential's stored row
   let config;
   let agent;           // trusts this run's certificate for the API
   let documents;       // DynamoDB, for stored selection state
-  let handle;          // the function's handler
   let lindsey;         // parent of Maya and Theo; only helps care for Noah
   let sam;             // parent of Noah, in another family
   let mayaId;
@@ -58,12 +51,9 @@ describe('Hosted tools against the real API', function () {
   let noahId;
   let mayaEntryId;
   let noahEntryId;
-  let apiRequests;     // every request the API received: { method, path, authorization }
-  let intercept;       // may answer an API request in the API's place
+  let apiRequests;     // every request the API received: { method, path, authorization, body }
   let logged;          // every request record the function wrote
-  let secretReads;
 
-  const EXCHANGE_SECRET = `test-${randomBytes(24).toString('base64url')}`;
   const today = new Date().toISOString().slice(0, 10);
   const MAYA_NOTE = `Maya asked for a break in the calm corner ${randomUUID()}`;
   const NOAH_NOTE = `Noah finished his worksheet with the visual timer ${randomUUID()}`;
@@ -71,37 +61,13 @@ describe('Hosted tools against the real API', function () {
   const as = (user, call) => api.as(user, call);
   const app = () => api.request(api.server);
   const ok = (response, status = 200) => api.ok(response, status);
-  const dataRequests = () => apiRequests.filter(request => request.path !== '/v1/assistant-connection/exchange');
-
-  function hostedHandler({ secret = EXCHANGE_SECRET, client = documents } = {}) {
-    const exchange = createExchangeClient({
-      apiBaseUrl: config.apiBaseUrl,
-      resource: config.resource,
-      httpsAgent: agent,
-      secret: { current: async () => secret, refresh: async () => { secretReads++; return secret; } }
-    });
-    return createHostedHandler({
-      config, exchange, httpsAgent: agent,
-      selectionStore: createSelectionStore({ tableName: TABLE, client }),
-      log: record => logged.push(record)
-    });
-  }
-
-  const connect = (user, client) => connectSite.connect(api.server, user.email, client);
-  const claude = (tokens, mode = 'legacy', through = handle) => connectClaude(through, () => tokens.access_token, mode, config.resource);
+  const dataRequests = () => live.dataRequests();
+  const hostedHandler = options => live.hostedHandler(options);
+  const connect = (user, client) => live.connect(user, client);
+  const claude = (tokens, mode, through) => live.claude(tokens, mode, through);
   /** One tool call as a new conversation: the answer text, or `Error: …` as Claude would be shown it. */
-  async function ask(tokens, name, args = {}, mode = 'legacy', through = handle) {
-    const conversation = await claude(tokens, mode, through);
-    try {
-      return await conversation.call(name, args);
-    } catch (error) {
-      if (error instanceof ToolError) return error.message;
-      throw error;
-    } finally {
-      await conversation.close();
-    }
-  }
-  const post = (tokens, body, through = handle) => through(albEvent('POST', body, tokens ? { authorization: `Bearer ${tokens.access_token}` } : {}));
+  const ask = (tokens, name, args, mode, through) => live.ask(tokens, name, args, mode, through);
+  const post = (tokens, body, through) => live.post(tokens, body, through);
   const challenge = response => header(response, 'www-authenticate');
   const CHALLENGE = () => `Bearer resource_metadata="${config.resourceMetadataUrl}"`;
 
@@ -125,11 +91,11 @@ describe('Hosted tools against the real API', function () {
 
   const pointerKey = connectionId => ({ partition: `connection#${connectionId}`, item: 'selection' });
   const selectionKey = (childId, connectionId) => ({ partition: `child#${childId}`, item: `connection#${connectionId}#selection` });
-  const stored = async Key => (await documents.send(new GetCommand({ TableName: TABLE, Key, ConsistentRead: true }))).Item || null;
+  const stored = Key => live.stored(Key);
   const setExpiry = (Key, expiresAt) => documents.send(new UpdateCommand({
     TableName: TABLE, Key, UpdateExpression: 'SET expiresAt = :expiresAt', ExpressionAttributeValues: { ':expiresAt': expiresAt }
   }));
-  const connectionIdOf = async user => (await connectSite.liveApproval(user.userId)).connectionId;
+  const connectionIdOf = user => live.connectionIdOf(user);
   const nowSeconds = () => Math.floor(Date.now() / 1000);
 
   async function addJournalEntry(parent, childId, text) {
@@ -172,31 +138,8 @@ describe('Hosted tools against the real API', function () {
   const setAllowed = async (user, allowed) => ok(await as(user, app().put('/v1/ai-tool-access')).set('If-Match', (await access(user)).headers.etag).send({ allowed }));
 
   before(async function () {
-    // Read by the API when it loads its settings; in development and production both sides read one SSM parameter.
-    process.env.ASSISTANT_EXCHANGE_SECRET = EXCHANGE_SECRET;
-    api = await startLocalApi();
-    connectSite = api.apiRequire('./test/helpers/connectSiteHelpers');
-    secrets = api.apiRequire('./services/assistantConnection/secrets');
-    const { connectSettings } = api.apiRequire('./services/assistantConnection/connectConfig');
-
-    apiRequests = [];
-    logged = [];
-    secretReads = 0;
-    const served = await api.serveHttps(
-      request => apiRequests.push({ method: request.method, path: request.url.split('?')[0], authorization: request.headers.authorization || '' }),
-      request => intercept?.(request)
-    );
-    agent = new Agent({ ca: readFileSync(served.certificatePath) });
-    // The installed tools read the API's address from the environment.
-    process.env.VM_API_BASE_URL = served.url;
-    config = loadConfig({
-      CONNECT_BASE_URL: connectSettings().baseUrl,
-      VM_API_BASE_URL: served.url,
-      EXCHANGE_SECRET_PARAMETER: '/vm/secrets/assistant_connection_exchange_secret',
-      TOOL_STATE_TABLE: TABLE
-    });
-    documents = DynamoDBDocumentClient.from(new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' }));
-    handle = hostedHandler();
+    live = await hostedLive();
+    ({ api, connectSite, secrets, config, agent, documents, apiRequests, logged } = live);
 
     [lindsey, sam] = await Promise.all([api.registerUser(), api.registerUser()]);
     [mayaId, theoId, noahId] = await Promise.all([
@@ -214,9 +157,7 @@ describe('Hosted tools against the real API', function () {
   });
 
   beforeEach(function () {
-    apiRequests.length = 0;
-    logged.length = 0;
-    intercept = undefined;
+    live.reset();
   });
 
   after(async function () {
@@ -224,7 +165,6 @@ describe('Hosted tools against the real API', function () {
     for (const [parent, childId] of [[lindsey, mayaId], [lindsey, theoId], [sam, noahId]]) {
       if (childId) await api.eraseChild(parent, childId);
     }
-    api.stop();
   });
 
   it('keeps the same list of API calls as the API allows a hosted request', function () {
@@ -283,8 +223,10 @@ describe('Hosted tools against the real API', function () {
         await documents.send(new DeleteCommand({ TableName: TABLE, Key: pointerKey(await connectionIdOf(sam)) }));
         const hosted = await claude(sams, mode);
         const installed = installedTools(sam);
-        // Email import joins the hosted tools separately; everything else is offered unchanged.
-        expect(await hosted.tools()).to.deep.equal(installed.definitions());
+        // Email import is offered by the hosted tools only; everything else is offered unchanged.
+        const offered = await hosted.tools();
+        expect(offered.filter(tool => !EMAIL_IMPORT_TOOL_NAMES.includes(tool.name))).to.deep.equal(installed.definitions());
+        expect(offered.map(tool => tool.name).filter(name => EMAIL_IMPORT_TOOL_NAMES.includes(name))).to.deep.equal(EMAIL_IMPORT_TOOL_NAMES);
         expect(JSON.stringify(await hosted.tools())).to.not.match(DEVICE_INSTRUCTION);
 
         const month = { timeRange: 'last_30_days' };
@@ -377,7 +319,7 @@ describe('Hosted tools against the real API', function () {
       }
       // What the function wrote about these requests names nobody and repeats nothing.
       const written = JSON.stringify(logged);
-      for (const secret of [sams.access_token, EXCHANGE_SECRET, sam.userId, sam.email, noahId, 'Noah', 'Lindsey', 'vmc_dt_']) {
+      for (const secret of [sams.access_token, live.EXCHANGE_SECRET, sam.userId, sam.email, noahId, 'Noah', 'Lindsey', 'vmc_dt_']) {
         expect(written).to.not.include(secret);
       }
     });
@@ -519,7 +461,7 @@ describe('Hosted tools against the real API', function () {
         await ask(sams, 'select_child', { childName: 'Noah' });
         logged.length = 0;
         const member = index => ({ userId: `member-${index}`, name: `Helper ${index} ${'x'.repeat(900)}`, caregiverType: 'therapistAba', inviteStatus: 'accepted' });
-        intercept = request => (request.url.split('?')[0] === `/v1/children/${noahId}/village`
+        live.intercept = request => (request.url.split('?')[0] === `/v1/children/${noahId}/village`
           ? { status: 200, body: { village: Array.from({ length: 900 }, (_, index) => member(index)) } }
           : undefined);
         const hosted = await claude(sams, 'auto');
@@ -534,17 +476,20 @@ describe('Hosted tools against the real API', function () {
       });
 
       it('stops work when its time is up and says so, in time to be heard', async function () {
+        // The stored selection takes three seconds to read; the session is found at once.
         const slowReads = {
           send: async command => {
-            if (command instanceof GetCommand) await new Promise(resolve => setTimeout(resolve, 3000));
+            if (command instanceof GetCommand && !command.input.Key.item.startsWith('session#')) await new Promise(resolve => setTimeout(resolve, 3000));
             return documents.send(command);
           }
         };
         const slow = hostedHandler({ client: slowReads });
+        const opened = await post(sams, rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude', version: '1' } }), slow);
         const startedAt = Date.now();
         // The function has 5.5 seconds left: half a second of work, and five kept back to answer.
         const response = await slow(albEvent('POST', rpc('tools/call', { name: 'list_journal_entries', arguments: { timeRange: 'last_7_days' } }),
-          { authorization: `Bearer ${sams.access_token}`, 'mcp-protocol-version': '2025-11-25' }), { getRemainingTimeInMillis: () => 5500 });
+          { authorization: `Bearer ${sams.access_token}`, 'mcp-protocol-version': '2025-11-25', 'mcp-session-id': header(opened, 'mcp-session-id') }),
+        { getRemainingTimeInMillis: () => 5500 });
         expect(Date.now() - startedAt).to.be.below(2500);
         expect(response.statusCode).to.equal(200);
         expect(JSON.parse(response.body).result).to.deep.equal({ content: [{ type: 'text', text: `Error: ${TIMEOUT_MESSAGE}` }], isError: true });
@@ -554,7 +499,7 @@ describe('Hosted tools against the real API', function () {
 
     describe('when the credential cannot be checked', function () {
       it('answers 503 and reaches no tool while the API cannot answer', async function () {
-        intercept = request => (request.url === '/v1/assistant-connection/exchange' ? { status: 503, body: { code: 'ASSISTANT_EXCHANGE_UNAVAILABLE' } } : undefined);
+        live.intercept = request => (request.url === '/v1/assistant-connection/exchange' ? { status: 503, body: { code: 'ASSISTANT_EXCHANGE_UNAVAILABLE' } } : undefined);
         const response = await post(sams, rpc('tools/call', { name: 'list_children', arguments: {} }));
         expect(response.statusCode).to.equal(503);
         expect(challenge(response)).to.equal(undefined);
@@ -563,17 +508,17 @@ describe('Hosted tools against the real API', function () {
       });
 
       it('answers 503, and records it for the alarm, when the API refuses the function\'s own secret', async function () {
-        secretReads = 0;
+        live.secretReads = 0;
         const response = await post(sams, rpc('tools/call', { name: 'list_children', arguments: {} }), hostedHandler({ secret: 'not-the-secret' }));
         expect(response.statusCode).to.equal(503);
         expect(dataRequests()).to.deep.equal([]);
         // It read the secret again once, in case it had been rotated, before giving up.
-        expect(secretReads).to.equal(1);
+        expect(live.secretReads).to.equal(1);
         expect(logged.at(-1)).to.include({ outcome: 'service_identity_rejected' });
       });
 
       it('tells Claude the connection has ended when the approval ends while a request is under way', async function () {
-        intercept = request => (request.url === '/v1/children/me/all' ? { status: 401, body: { code: 'ASSISTANT_CONNECTION_ENDED' } } : undefined);
+        live.intercept = request => (request.url === '/v1/children/me/all' ? { status: 401, body: { code: 'ASSISTANT_CONNECTION_ENDED' } } : undefined);
         expect(await ask(sams, 'list_children')).to.equal(`Error: Failed to list children: ${ENDED}`);
       });
     });

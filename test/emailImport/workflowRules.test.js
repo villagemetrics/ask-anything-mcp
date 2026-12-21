@@ -12,6 +12,9 @@ import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
 import { loadWorkflowRules } from '../../src/emailImport/workflowRules.js';
+import { MemoryImportRows } from './memoryImportRows.js';
+import { EMAIL_IMPORT_TOOL_NAMES } from '../../src/emailImport/index.js';
+import { refusalMessage } from '../../src/emailImport/importApi.js';
 
 const TOKEN_OPTIONS = { tokenType: 'mcp', mcpToken: 'vm_mcp_synthetic_token_for_unit_tests' };
 
@@ -25,6 +28,8 @@ const PINNED = [
   ['AC-FIND-02', 'begin_email_import', 'If the parent has several children and did not say which, or the name matches more than one, ask.'],
   ['AC-FIND-02', 'begin_email_import', 'The sources: the school, organization or people whose emails to look for (a teacher, a therapist, a clinic). If the parent did not say whose emails, ask.'],
   ['AC-FIND-02', 'begin_email_import', 'When the child and the sources are both clear, ask nothing else and call this tool.'],
+  ['AC-FIND-02', 'begin_email_import', 'The sources stay with you: this tool takes the child only, and the names the parent gave are not sent to VillageMetrics. If the parent later changes the sources, call this tool again and start over.'],
+  ['AC-FIND-02', 'rules', 'Search for mail from the sources the parent named. If the parent changes them, call begin_email_import again and start over.'],
 
   // AC-FIND-03: about three months unless named, never a period question, a year at most, received mail only.
   ['AC-FIND-03', 'begin_email_import', 'If the parent named one ("since September", "the last six months", "last week"), pass its first calendar day as periodStart and, only when it ends before today, its last calendar day as periodEnd.'],
@@ -105,7 +110,11 @@ describe('Email import workflow rules', function () {
 
   before(async function () {
     const registry = new ToolRegistry(new SessionManager(), null, TOKEN_OPTIONS, {});
-    await registry.registerEmailImportTools();
+    // As the hosted function registers them, for one request's approval.
+    await registry.registerEmailImportTools({
+      rows: new MemoryImportRows(),
+      grant: { connectionId: 'connection-1', allowChanges: true, permissionVersion: 'pv-1', timeZone: 'America/New_York' }
+    });
     descriptions = Object.fromEntries(registry.getToolDefinitions().map(tool => [tool.name, tool.description]));
     rules = loadWorkflowRules().fullRules;
   });
@@ -119,4 +128,24 @@ describe('Email import workflow rules', function () {
       }
     });
   }
+
+  it('is version 2: numeric refs, and the hosted permission by its name in the app', function () {
+    expect(loadWorkflowRules().version).to.equal('2');
+    expect(descriptions.check_email_imports).to.include('- ref: your own number for the email (1, 2, 3 and so on), unique in this request. Never a name or other text.');
+    expect(descriptions.check_email_imports).to.include('A "new" result may name a supersededRef: the number of a forwarded copy you checked earlier.');
+    expect(rules).to.include('You cannot edit or delete journal entries, change anyone\'s access, or turn on "Let Claude make changes". If asked, say that this is done in the VillageMetrics app, under AI Tool Access.');
+    expect(rules).to.not.include('Let AI tools make changes');
+  });
+
+  // AC-TOOLS-02: the hosted tools need nothing on the parent's device, so no rule, tool
+  // description or refusal may send them to install, update or configure anything.
+  it('never tells the parent to install, update, restart or configure anything, or to use a token', function () {
+    const refusals = ['unauthorized', 'stale', 'refused'].flatMap(stop =>
+      [undefined, 'MCP_CHANGES_DISABLED', 'MCP_CHILD_ACCESS_DENIED', 'MCP_READ_ONLY_ACCESS'].map(code => refusalMessage(stop, code, 'Maya')));
+    const said = [rules, ...EMAIL_IMPORT_TOOL_NAMES.map(name => descriptions[name]), ...refusals];
+    expect(said.every(text => typeof text === 'string' && text.length > 0)).to.equal(true);
+    for (const text of said) {
+      expect(text).to.not.match(/\binstall|\bupdat|\breconfigur|\brestart|\btokens?\b|\bTZ\b|environment variable|config file/i);
+    }
+  });
 });

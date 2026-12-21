@@ -424,16 +424,6 @@ export class VMApiClient {
   }
 
   /**
-   * The village rows of a child exactly as the API returns them, for callers that apply the
-   * membership rule themselves. Unlike getVillageMembers, a missing child is an error.
-   */
-  async getVillageRows(childId, { timeout, signal } = {}) {
-    const response = await this.client.get(`/v1/children/${childId}/village`, { timeout, signal });
-    if (!Array.isArray(response.data?.village)) throw new Error('The village read returned no member list');
-    return response.data.village;
-  }
-
-  /**
    * Sets the child an approved assistant is working with (hosted tools only). Resolves with the
    * status and body of any HTTP answer; `expectedRevision` is the selection the caller last read,
    * or null when it read none.

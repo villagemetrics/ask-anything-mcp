@@ -2,11 +2,16 @@
 // In order: refuse what is not this endpoint or comes from a browser, challenge anything without
 // a working credential before any protocol handling, then hand the request to the MCP SDK.
 //
-//   const handle = createHostedHandler({ config, exchange, selectionStore, log });
+// The earlier protocol has sessions, and cancels a call with a separate request. Both are kept
+// here in stored rows (callStore.js), never in memory: a successful initialize is answered with
+// an MCP-Session-Id bound to the approval, every later request must carry it, a cancellation
+// marks the matching import call's record, and that call checks its record before each dispatch.
+//
+//   const handle = createHostedHandler({ config, exchange, selectionStore, importRows, callStore, log });
 //   export const handler = (event, context) => handle(event, context);    // load-balancer event in, response out
 import { createMcpHandler, isLegacyRequest, isJsonContentType, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { readAlbEvent, toWebRequest, albResponse, encodedSize } from './albEvent.js';
-import { createToolServer } from './toolServer.js';
+import { createToolServer, RECORDED_CALL_TOOLS } from './toolServer.js';
 import { MAX_MESSAGE_BYTES, WORK_BUDGET_MS, RESERVE_MS } from './config.js';
 import { CONNECTION_ENDED_MESSAGE } from '../../src/clients/vmApiClient.js';
 
@@ -20,9 +25,22 @@ const QUIET = { debug() {}, info() {}, warn() {}, error() {} };
 const json = (status, body, headers = {}) =>
   albResponse(status, { 'content-type': 'application/json', ...NO_STORE, ...headers }, JSON.stringify(body));
 const methodNotAllowed = () => json(405, { error: 'method_not_allowed' }, { allow: 'POST' });
+const rpcError = (status, code, message, id = null) => json(status, { jsonrpc: '2.0', error: { code, message }, id });
+const CANCELLED_BEFORE_START = 'This call was cancelled before it started. Nothing was sent.';
 
-export function createHostedHandler({ config, exchange, selectionStore, httpsAgent, log }) {
-  const deps = { config, selectionStore, httpsAgent };
+/** The one JSON-RPC message in a body, or null for a batch or anything else. */
+function singleMessage(body) {
+  try {
+    const parsed = JSON.parse(body);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+const isRpcId = id => typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+
+export function createHostedHandler({ config, exchange, selectionStore, importRows, callStore, httpsAgent, log }) {
+  const deps = { config, selectionStore, importRows, httpsAgent };
   const factory = ctx => createToolServer(deps, ctx.authInfo.extra.scope, ctx.era);
   const sdkOptions = { maxRequestBodySize: MAX_MESSAGE_BYTES };
   const modern = createMcpHandler(factory, { legacy: 'reject', responseMode: 'json', maxSubscriptions: 0, logger: QUIET, ...sdkOptions });
@@ -36,22 +54,79 @@ export function createHostedHandler({ config, exchange, selectionStore, httpsAge
     return json(401, body, { 'www-authenticate': value });
   }
 
-  async function dispatch(incoming, authInfo) {
-    const request = toWebRequest(incoming, config.resource);
+  /**
+   * The earlier protocol: a fresh server and transport per request, with the session and the
+   * import-call records read from storage. Resolves with the SDK's response, or with `direct`,
+   * a response decided here.
+   */
+  async function legacy(incoming, authInfo) {
+    const { scope } = authInfo.extra;
+    const { connectionId } = scope.grant;
+    const message = singleMessage(incoming.body);
+    const opening = message?.method === 'initialize';
+    const sessionId = incoming.headers.get('mcp-session-id')?.[0];
+    scope.record.era = 'legacy';
+    let recorded = null;
+    try {
+      if (!opening) {
+        if (!sessionId) return { direct: rpcError(400, -32000, 'Bad Request: Mcp-Session-Id header is required'), outcome: 'session_missing' };
+        // Unknown, expired, or opened under another approval.
+        if (!await callStore.sessionIsLive(connectionId, sessionId)) return { direct: rpcError(404, -32001, 'Session not found'), outcome: 'session_unknown' };
+      }
+      if (message?.method === 'notifications/cancelled') {
+        scope.record.rpc = 'notifications/cancelled';
+        // Marked before the answer, so the call's next dispatch sees it. The reason is never kept.
+        if (isRpcId(message.params?.requestId)) await callStore.cancel(connectionId, sessionId, message.params.requestId);
+        return { direct: albResponse(202, { ...NO_STORE }, ''), outcome: 'served' };
+      }
+      if (message?.method === 'tools/call' && RECORDED_CALL_TOOLS.has(message.params?.name) && isRpcId(message.id)) {
+        const registration = await callStore.register(connectionId, sessionId, message.id, scope.deadlineEpochMs);
+        if (registration === 'cancelled') {
+          const result = { content: [{ type: 'text', text: `Error: ${CANCELLED_BEFORE_START}` }], isError: true };
+          return { direct: json(200, { jsonrpc: '2.0', id: message.id, result }), outcome: 'cancelled_before_start' };
+        }
+        if (registration === 'duplicate') {
+          return { direct: rpcError(400, -32600, 'This request ID was already used in this session', message.id), outcome: 'duplicate_call' };
+        }
+        recorded = message.id;
+        scope.confirmRunning = () => callStore.isRunning(connectionId, sessionId, recorded);
+      }
+    } catch {
+      // Without the stored record nothing can be proved about the session or the call.
+      return { direct: json(503, { error: 'temporarily_unavailable' }, { 'retry-after': '5' }), outcome: 'state_unavailable' };
+    }
+
+    const server = createToolServer(deps, scope, 'legacy');
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, ...sdkOptions });
+    await server.connect(transport);
     let response;
-    if (await isLegacyRequest(request, undefined, sdkOptions)) {
-      // The earlier protocol, served without a session: a fresh server and transport per request.
-      const server = createToolServer(deps, authInfo.extra.scope, 'legacy');
-      const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, ...sdkOptions });
-      await server.connect(transport);
+    let body;
+    try {
+      response = await transport.handleRequest(toWebRequest(incoming, config.resource), { authInfo });
+      body = await response.text();
+    } finally {
+      await server.close();
+      // The answer is already decided, so a record that could not be marked complete does not
+      // fail it: the record expires on its own, and the request's log line says so.
+      if (recorded !== null) await callStore.complete(connectionId, sessionId, recorded).catch(() => { scope.record.callRecord = 'not_completed'; });
+    }
+    const headers = {};
+    if (opening && response.status === 200 && singleMessage(body)?.result) {
       try {
-        response = await transport.handleRequest(request, { authInfo });
-        return { response, body: await response.text() };
-      } finally {
-        await server.close();
+        headers['mcp-session-id'] = await callStore.openSession(connectionId);
+      } catch {
+        return { direct: json(503, { error: 'temporarily_unavailable' }, { 'retry-after': '5' }), outcome: 'state_unavailable' };
       }
     }
-    response = await modern.fetch(request, { authInfo });
+    return { response, body, headers };
+  }
+
+  async function dispatch(incoming, authInfo) {
+    // Each reader gets a request of its own. One request read twice, through a copy, came back
+    // empty to the second reader when stored state was read between the two.
+    const request = () => toWebRequest(incoming, config.resource);
+    if (await isLegacyRequest(request(), undefined, sdkOptions)) return legacy(incoming, authInfo);
+    const response = await modern.fetch(request(), { authInfo });
     return { response, body: await response.text() };
   }
 
@@ -114,7 +189,11 @@ export function createHostedHandler({ config, exchange, selectionStore, httpsAge
         record.outcome = 'timeout';
         return json(504, { error: 'timeout' });
       }
-      const headers = { ...NO_STORE };
+      if (served.direct) {
+        record.outcome = served.outcome;
+        return served.direct;
+      }
+      const headers = { ...NO_STORE, ...served.headers };
       for (const name of ['content-type', 'allow', 'mcp-protocol-version']) {
         const value = served.response.headers.get(name);
         if (value) headers[name] = value;

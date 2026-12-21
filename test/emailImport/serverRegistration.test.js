@@ -1,9 +1,9 @@
-// AC-FIND-01: the stdio server a parent's assistant runs (src/index.js, the package's bin)
-// offers the email import tools for a parent's own MCP token, and never for the system token.
-// The server is started as a parent's host starts it and asked for its tools over MCP. The
-// only VillageMetrics call it makes at startup, the token check (GET /v1/profile/me), is
-// answered by a local HTTPS stub (the server accepts only HTTPS) with a certificate made for
-// the run; the import tools themselves call nothing until used.
+// AC-FIND-01: email import runs only in the hosted function, for one request's approval. The
+// stdio server a parent's assistant runs (src/index.js, the package's bin) offers none of the
+// import tools, for a parent's own MCP token or for the system token. The server is started as
+// a parent's host starts it and asked for its tools over MCP. The only VillageMetrics call it
+// makes at startup, the token check (GET /v1/profile/me), is answered by a local HTTPS stub
+// (the server accepts only HTTPS) with a certificate made for the run.
 import { expect } from 'chai';
 import { createServer } from 'node:https';
 import { execFileSync } from 'node:child_process';
@@ -72,13 +72,10 @@ describe('Email import tools on the stdio server', function () {
     }
   }
 
-  it('lists the four import tools, each with its binding rule, for a parent\'s token', async function () {
-    const tools = await toolsFor('u-parent');
-    const names = tools.map(tool => tool.name);
+  it('lists none of the import tools for a parent\'s token', async function () {
+    const names = (await toolsFor('u-parent')).map(tool => tool.name);
     expect(names).to.include('list_children');
-    expect(names).to.include.members(EMAIL_IMPORT_TOOL_NAMES);
-    const begin = tools.find(tool => tool.name === 'begin_email_import');
-    expect(begin.description).to.match(/^BINDING RULE: call this only when the parent has asked, in their own message in this conversation, to add emails to the journal\./);
+    expect(names.filter(name => EMAIL_IMPORT_TOOL_NAMES.includes(name))).to.deep.equal([]);
   });
 
   it('lists none of them for the system token', async function () {

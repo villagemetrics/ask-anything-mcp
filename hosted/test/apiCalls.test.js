@@ -7,13 +7,14 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
 import { VMApiClient } from '../../src/clients/vmApiClient.js';
+import { checkPath, addPath } from '../../src/emailImport/importApi.js';
 import { muteToolLogs } from '../../src/utils/logger.js';
 
 muteToolLogs();
 
 const LISTED = JSON.parse(readFileSync(new URL('../api-calls.json', import.meta.url), 'utf8'));
-// Email import's two calls: the import tools are not part of the hosted tools yet.
-const IMPORT_ONLY = ['postEmailImport', 'getVillageRows'];
+// postEmailImport takes its path from the import tools, which send exactly these two.
+const IMPORT_PATHS = [checkPath(':childId'), addPath(':childId')];
 const DELEGATED_TOKEN = `vmc_dt_${'b'.repeat(43)}`;
 
 describe('Hosted tools: the API calls a request may make', function () {
@@ -37,11 +38,13 @@ describe('Hosted tools: the API calls a request may make', function () {
       getMedications: [':childId'],
       getVillageMembers: [':childId'],
       submitProductFeedback: ['It works'],
-      putAssistantSelection: ['child-1', null]
+      putAssistantSelection: ['child-1', null],
+      postEmailImport: [IMPORT_PATHS[0], {}]
     };
-    const methods = Object.getOwnPropertyNames(VMApiClient.prototype).filter(name => name !== 'constructor' && !IMPORT_ONLY.includes(name));
+    const methods = Object.getOwnPropertyNames(VMApiClient.prototype).filter(name => name !== 'constructor');
     expect(Object.keys(calls).sort(), 'a client method this test does not drive').to.deep.equal(methods.sort());
     for (const [method, args] of Object.entries(calls)) await client[method](...args);
+    await client.postEmailImport(IMPORT_PATHS[1], {});
 
     expect(sent.map(config => ({ method: config.method.toUpperCase(), path: config.url }))).to.deep.equal(LISTED);
     for (const config of sent) {

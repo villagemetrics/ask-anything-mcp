@@ -8,6 +8,8 @@ import { createHostedHandler } from '../src/httpHandler.js';
 import { loadConfig, MAX_MESSAGE_BYTES } from '../src/config.js';
 import { muteToolLogs } from '../../src/utils/logger.js';
 import { albEvent, rpc, header, connectClaude } from './claudeStandIn.js';
+import { MemoryCallStore } from './memoryCallStore.js';
+import { MemoryImportRows } from '../../test/emailImport/memoryImportRows.js';
 
 muteToolLogs();
 
@@ -22,18 +24,23 @@ const config = loadConfig({
 });
 const granted = () => ({
   outcome: 'granted',
-  grant: { apiToken: `vmc_dt_${'b'.repeat(43)}`, expiresAtEpochMs: Date.now() + 60_000, connectionId: 'connection-1', allowChanges: false, timeZone: null }
+  grant: { apiToken: `vmc_dt_${'b'.repeat(43)}`, expiresAtEpochMs: Date.now() + 60_000, connectionId: 'connection-1', allowChanges: false, permissionVersion: 'pv-1', timeZone: null }
 });
+const IMPORT_TOOLS = ['begin_email_import', 'check_email_imports', 'prepare_email_review', 'add_email_journal_entries'];
+const INITIALIZE = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude', version: '1' } };
 
 describe('Hosted tools: the HTTP boundary', function () {
   let exchanged;     // every credential the function tried to exchange
   let logged;        // every request record written
   let outcome;       // what the stand-in exchange answers
+  let callStore;     // the earlier protocol's sessions and call records
 
   const handle = (event, context) => createHostedHandler({
     config,
     exchange: async token => { exchanged.push(token); return outcome(); },
     selectionStore: {},
+    importRows: new MemoryImportRows(),
+    callStore,
     log: record => logged.push(record)
   })(event, context);
   const withToken = { authorization: `Bearer ${ACCESS_TOKEN}` };
@@ -42,6 +49,7 @@ describe('Hosted tools: the HTTP boundary', function () {
     exchanged = [];
     logged = [];
     outcome = granted;
+    callStore = new MemoryCallStore();
   });
 
   it('challenges a request with no credential before any protocol handling, naming where to sign in', async function () {
@@ -141,8 +149,11 @@ describe('Hosted tools: the HTTP boundary', function () {
     expect(tooLarge.statusCode).to.equal(413);
     expect(exchanged).to.deep.equal([]);
 
-    const base64 = { ...albEvent('POST', null, withToken), body: Buffer.from(JSON.stringify(rpc('tools/list'))).toString('base64'), isBase64Encoded: true };
-    expect((await handle(base64)).statusCode).to.equal(200);
+    // A base64 body is read as what it encodes (the earlier protocol's first request, which needs no session).
+    const base64 = { ...albEvent('POST', null, withToken), body: Buffer.from(JSON.stringify(rpc('initialize', INITIALIZE))).toString('base64'), isBase64Encoded: true };
+    const decoded = await handle(base64);
+    expect(decoded.statusCode).to.equal(200);
+    expect(JSON.parse(decoded.body).result.serverInfo.name).to.equal('villagemetrics');
     expect((await handle(albEvent('POST', '<tools/>', { ...withToken, 'content-type': 'text/xml' }))).statusCode).to.equal(415);
   });
 
@@ -154,12 +165,14 @@ describe('Hosted tools: the HTTP boundary', function () {
   });
 
   for (const mode of ['legacy', 'auto']) {
-    it(`serves the ${mode === 'legacy' ? 'earlier' : '2026-07-28'} protocol without a session, and never shows a handler Claude's credential`, async function () {
+    it(`serves the ${mode === 'legacy' ? 'earlier protocol in a stored session' : '2026-07-28 protocol without a session'}, and never shows a handler Claude's credential`, async function () {
       const claude = await connectClaude(handle, () => ACCESS_TOKEN, mode, 'https://connect.example/mcp');
       const tools = await claude.tools();
-      expect(tools.map(tool => tool.name)).to.include.members(['list_children', 'select_child', 'get_product_help', 'submit_product_feedback']);
+      expect(tools.map(tool => tool.name)).to.include.members(['list_children', 'select_child', 'get_product_help', 'submit_product_feedback', ...IMPORT_TOOLS]);
       expect(JSON.parse(await claude.call('get_version_info'))).to.have.keys(['name', 'version']);
       await claude.close();
+      // Only the earlier protocol has a session, and nothing about one is kept in the function.
+      expect(callStore.sessions.size).to.equal(mode === 'legacy' ? 1 : 0);
 
       // The earlier protocol's client also asks for a notification stream, which is not offered.
       const statuses = [...new Set(logged.map(record => `${record.method} ${record.status}`))].sort();
@@ -173,6 +186,86 @@ describe('Hosted tools: the HTTP boundary', function () {
       }
     });
   }
+
+  describe('the earlier protocol', function () {
+    const post = (body, sessionId, headers = {}) =>
+      handle(albEvent('POST', body, { ...withToken, 'mcp-protocol-version': '2025-11-25', ...(sessionId ? { 'mcp-session-id': sessionId } : {}), ...headers }));
+    const open = async () => {
+      const response = await handle(albEvent('POST', rpc('initialize', INITIALIZE), withToken));
+      expect(response.statusCode).to.equal(200);
+      return header(response, 'mcp-session-id');
+    };
+    const importCall = id => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'check_email_imports', arguments: { importRequest: 'request-none', items: [] } } });
+    const toolText = response => JSON.parse(response.body).result.content[0].text;
+
+    it('answers a session ID only to a successful initialize, and requires it on every later request', async function () {
+      const sessionId = await open();
+      expect(sessionId).to.match(/^[A-Za-z0-9_-]{43}$/);
+      expect(await open(), 'each initialize opens its own session').to.not.equal(sessionId);
+
+      const missing = await post(rpc('tools/list'));
+      expect(missing.statusCode).to.equal(400);
+      expect(JSON.parse(missing.body).error).to.deep.equal({ code: -32000, message: 'Bad Request: Mcp-Session-Id header is required' });
+      const unknown = await post(rpc('tools/list'), 'a'.repeat(43));
+      expect(unknown.statusCode).to.equal(404);
+      expect(JSON.parse(unknown.body).error).to.deep.equal({ code: -32001, message: 'Session not found' });
+
+      const served = await post(rpc('tools/list'), sessionId);
+      expect(served.statusCode).to.equal(200);
+      expect(header(served, 'mcp-session-id'), 'only initialize names the session').to.equal(undefined);
+      expect(JSON.parse(served.body).result.tools.map(tool => tool.name)).to.include.members(IMPORT_TOOLS);
+
+      // Another approval cannot use it, even with a working credential of its own.
+      outcome = () => ({ ...granted(), grant: { ...granted().grant, connectionId: 'connection-2' } });
+      expect((await post(rpc('tools/list'), sessionId)).statusCode).to.equal(404);
+      expect(logged.map(record => record.outcome)).to.deep.equal(['served', 'served', 'session_missing', 'session_unknown', 'served', 'session_unknown']);
+    });
+
+    it('stops an import call whose cancellation arrived first, and takes each request ID once', async function () {
+      const sessionId = await open();
+      const other = await open();
+
+      // Cancelled before the call arrived: nothing runs. The number 7 and the text "7" are different calls.
+      const cancelled = await post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7, reason: 'the parent changed their mind' } }, sessionId);
+      expect(cancelled.statusCode).to.equal(202);
+      expect(cancelled.body).to.equal('');
+      const stopped = await post(importCall(7), sessionId);
+      expect(stopped.statusCode).to.equal(200);
+      expect(JSON.parse(stopped.body).result.isError).to.equal(true);
+      expect(toolText(stopped)).to.equal('Error: This call was cancelled before it started. Nothing was sent.');
+      for (const [id, session] of [['7', sessionId], [7, other]]) {
+        const ran = await post(importCall(id), session);
+        expect(toolText(ran), `${JSON.stringify(id)} in ${session === other ? 'another' : 'the same'} session`).to.not.include('cancelled');
+      }
+
+      // The same ID again in the same session is refused, whatever became of the first call.
+      const repeated = await post(importCall('7'), sessionId);
+      expect(repeated.statusCode).to.equal(400);
+      expect(JSON.parse(repeated.body)).to.deep.equal({ jsonrpc: '2.0', error: { code: -32600, message: 'This request ID was already used in this session' }, id: '7' });
+      // A cancellation for a finished call, repeated, or for a call nobody made, changes nothing.
+      for (const requestId of ['7', '7', 'never-sent', { not: 'an id' }]) {
+        expect((await post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } }, sessionId)).statusCode).to.equal(202);
+      }
+      expect([...callStore.calls.values()].sort()).to.deep.equal(['cancelled', 'cancelled', 'completed', 'completed']);
+      // Nothing of the cancellation's reason or the IDs reaches the request record.
+      expect(JSON.stringify(logged)).to.not.include('changed their mind');
+      expect(logged.filter(record => record.outcome === 'cancelled_before_start' || record.outcome === 'duplicate_call').map(record => record.status)).to.deep.equal([200, 400]);
+    });
+
+    it('answers 503 and runs nothing when the stored session or call record cannot be read', async function () {
+      const sessionId = await open();
+      callStore.failing = true;
+      for (const body of [rpc('tools/list'), importCall(11), { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 11 } }]) {
+        const response = await post(body, sessionId);
+        expect(response.statusCode).to.equal(503);
+        expect(header(response, 'retry-after')).to.equal('5');
+      }
+      const opening = await handle(albEvent('POST', rpc('initialize', INITIALIZE), withToken));
+      expect(opening.statusCode, 'a session that could not be stored is not handed out').to.equal(503);
+      expect(header(opening, 'mcp-session-id')).to.equal(undefined);
+      expect(logged.slice(1).map(record => record.outcome)).to.deep.equal(Array(4).fill('state_unavailable'));
+    });
+  });
 
   it('does not start without its settings', function () {
     const env = { CONNECT_BASE_URL: 'https://connect.example', VM_API_BASE_URL: 'https://api.example', EXCHANGE_SECRET_PARAMETER: '/p', TOOL_STATE_TABLE: 't' };

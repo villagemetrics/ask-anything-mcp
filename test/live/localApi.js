@@ -91,6 +91,8 @@ export async function startLocalApi() {
      * server refuses any other scheme. `observe(request, body)` sees each request it carries.
      * `intercept(request)` may answer a request itself, with `{ status, body, headers }`, in
      * place of the API: the way to give the server a failure the real API will not produce on demand.
+     * It may be async: the request waits for it, which is how a test changes something between
+     * two requests of one tool call.
      */
     async serveHttps(observe, intercept) {
       const directory = mkdtempSync(join(tmpdir(), 'vm-local-api-'));
@@ -99,23 +101,30 @@ export async function startLocalApi() {
       execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
         '-addext', 'subjectAltName=DNS:localhost', '-keyout', keyPath, '-out', certificatePath], { stdio: 'ignore' });
       const handle = app.callback();
-      const tlsServer = createHttpsServer({ key: readFileSync(keyPath), cert: readFileSync(certificatePath) }, (incoming, outgoing) => {
-        const answer = intercept?.(incoming);
+      const tlsServer = createHttpsServer({ key: readFileSync(keyPath), cert: readFileSync(certificatePath) }, async (incoming, outgoing) => {
+        // The parser delivers the body in the same turn as the request, before an async
+        // interceptor settles, so it is copied from the first moment. Listening for 'data'
+        // instead would start the stream flowing before the API's own body parser reads it.
+        const chunks = [];
+        let ended = false;
+        let report;
+        const push = incoming.push;
+        incoming.push = function (chunk, ...rest) {
+          if (chunk === null) {
+            ended = true;
+            report?.();
+          } else chunks.push(Buffer.from(chunk));
+          return push.call(this, chunk, ...rest);
+        };
+        const answer = await intercept?.(incoming);
         if (answer) {
           incoming.resume();
           outgoing.writeHead(answer.status, { 'Content-Type': 'application/json', ...answer.headers });
           return outgoing.end(JSON.stringify(answer.body ?? {}));
         }
         if (observe) {
-          // Copy the body as the parser delivers it. Listening for 'data' here would start
-          // the stream flowing before the API's own body parser reads it.
-          const chunks = [];
-          const push = incoming.push;
-          incoming.push = function (chunk, ...rest) {
-            if (chunk === null) observe(incoming, Buffer.concat(chunks).toString('utf8'));
-            else chunks.push(Buffer.from(chunk));
-            return push.call(this, chunk, ...rest);
-          };
+          report = () => observe(incoming, Buffer.concat(chunks).toString('utf8'));
+          if (ended) report();
         }
         handle(incoming, outgoing);
       });

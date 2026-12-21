@@ -46,5 +46,13 @@
   {
     "method": "PUT",
     "path": "/v1/assistant-connection/selection"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/children/:childId/journal/email-imports/check"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/children/:childId/journal/email-imports"
   }
 ]

@@ -26,9 +26,8 @@
     "start": "node src/index.js",
     "test": "mocha test/**/*.test.js --timeout 30000 --require ./test/setup.cjs",
     "test:manual": "node test/manual-test.js",
-    "test:email-import-live": "mocha test/live/emailImportLiveApi.js --timeout 180000 --require ./test/setup.cjs --exit",
     "test:hosted": "mocha 'hosted/test/*.test.js' --timeout 30000",
-    "test:hosted-live": "mocha hosted/test/live/hostedToolsLiveApi.js --timeout 180000 --exit",
+    "test:hosted-live": "mocha 'hosted/test/live/*LiveApi.js' --timeout 180000 --exit",
     "dev": "VM_LOG_LEVEL=debug node src/index.js"
   },
   "dependencies": {

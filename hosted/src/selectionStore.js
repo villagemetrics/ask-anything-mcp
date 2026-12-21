@@ -24,19 +24,19 @@ export class SelectionUnavailableError extends Error {
   }
 }
 
-const pointerKey = connectionId => ({ partition: `connection#${connectionId}`, item: 'selection' });
-const selectionKey = (childId, connectionId) => ({ partition: `child#${childId}`, item: `connection#${connectionId}#selection` });
-const guardKey = childId => ({ partition: `guard#${childId}`, item: 'active' });
+export const pointerKey = connectionId => ({ partition: `connection#${connectionId}`, item: 'selection' });
+export const selectionKey = (childId, connectionId) => ({ partition: `child#${childId}`, item: `connection#${connectionId}#selection` });
+export const guardKey = childId => ({ partition: `guard#${childId}`, item: 'active' });
 
 const conditionFailed = error => error?.name === 'ConditionalCheckFailedException' ||
   (error?.name === 'TransactionCanceledException' && (error.CancellationReasons || []).some(reason => reason.Code === 'ConditionalCheckFailed'));
 
 // Claude calls several tools at once, and each request's writes here can overlap another's, or the
 // API's selection change, on the same rows. DynamoDB refuses the overlap; nothing has changed.
-const collided = error => error?.name === 'TransactionConflictException' || error?.name === 'TransactionInProgressException' ||
+export const collided = error => error?.name === 'TransactionConflictException' || error?.name === 'TransactionInProgressException' ||
   (error?.name === 'TransactionCanceledException' && (error.CancellationReasons || []).some(reason => reason.Code === 'TransactionConflict'));
-const MAX_COLLISIONS = 10;
-const afterCollision = collisions => new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(400, 25 * 2 ** collisions)));
+export const MAX_COLLISIONS = 10;
+export const afterCollision = collisions => new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(400, 25 * 2 ** collisions)));
 const COLLIDED = Symbol('collided');
 
 export function createSelectionStore({ tableName, client = DynamoDBDocumentClient.from(new DynamoDBClient({})), now = () => Date.now() }) {
