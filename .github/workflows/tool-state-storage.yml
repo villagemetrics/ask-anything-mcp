@@ -1,6 +1,7 @@
 name: Tool State Storage Infrastructure
 
-# Provisions terraform/tool-state (state key ask-anything-mcp-tool-state). The steps are
+# Provisions terraform/tool-state (state key ask-anything-mcp-tool-state) and seeds the hosted
+# tools' exchange secret, once per account. The steps are
 # inline because this repository is public and cannot call the private
 # org-reusable-workflows; they mirror its terraform-infrastructure.yml: plan and apply to
 # dev on develop and feature/remote-ai-access, to prod on main.
@@ -79,6 +80,23 @@ jobs:
         working-directory: ${{ env.TERRAFORM_PATH }}
         run: terraform apply -auto-approve tfplan
 
+      # The secret the hosted tools function shows the API when it exchanges Claude's
+      # credential. Made once per account and never overwritten: both services read it from
+      # here, and it is in no Terraform state. The API accepts either of two comma-separated
+      # values and reads them only when its tasks start; the function sends the first. To rotate
+      # by hand: put "old,new", restart the API's tasks, put "new,old", then put "new".
+      - name: Seed the exchange secret if it does not exist
+        run: |
+          NAME=/vm/secrets/assistant_connection_exchange_secret
+          if aws ssm get-parameter --name "$NAME" --query Parameter.Name --output text > /dev/null 2>&1; then
+            echo "Exchange secret already exists; left as it is."
+          else
+            aws ssm put-parameter --name "$NAME" --type SecureString --key-id alias/ssm-parameter-key \
+              --description "Hosted tools function's service secret for the API's assistant-connection exchange" \
+              --value "$(openssl rand -base64 48 | tr -d '\n=+/' | cut -c1-48)" --no-overwrite > /dev/null
+            echo "Exchange secret created."
+          fi
+
   terraform-prod:
     if: github.repository == 'villagemetrics/ask-anything-mcp' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -132,3 +150,20 @@ jobs:
       - name: Terraform Apply
         working-directory: ${{ env.TERRAFORM_PATH }}
         run: terraform apply -auto-approve tfplan
+
+      # The secret the hosted tools function shows the API when it exchanges Claude's
+      # credential. Made once per account and never overwritten: both services read it from
+      # here, and it is in no Terraform state. The API accepts either of two comma-separated
+      # values and reads them only when its tasks start; the function sends the first. To rotate
+      # by hand: put "old,new", restart the API's tasks, put "new,old", then put "new".
+      - name: Seed the exchange secret if it does not exist
+        run: |
+          NAME=/vm/secrets/assistant_connection_exchange_secret
+          if aws ssm get-parameter --name "$NAME" --query Parameter.Name --output text > /dev/null 2>&1; then
+            echo "Exchange secret already exists; left as it is."
+          else
+            aws ssm put-parameter --name "$NAME" --type SecureString --key-id alias/ssm-parameter-key \
+              --description "Hosted tools function's service secret for the API's assistant-connection exchange" \
+              --value "$(openssl rand -base64 48 | tr -d '\n=+/' | cut -c1-48)" --no-overwrite > /dev/null
+            echo "Exchange secret created."
+          fi

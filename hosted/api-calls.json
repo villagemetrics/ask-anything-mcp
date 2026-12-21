@@ -1,0 +1,50 @@
+[
+  {
+    "method": "GET",
+    "path": "/v1/children/me/all"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/track-data/:date"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/children/:childId/journal/search"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/feed/:childId"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/analysis/date-range-metadata"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/journal/entries/:journalEntryId"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/analysis/:timeRange/users/village/:analysisType"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/goals"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/medications"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/village"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/product-feedback"
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/assistant-connection/selection"
+  }
+]

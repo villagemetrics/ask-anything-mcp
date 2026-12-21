@@ -69,7 +69,8 @@ export class SelectChildTool {
     }
 
     // Set selected child in session state - use full name for consistency
-    this.sessionManager.setSelectedChild(session.sessionId, child.childId, child.fullName);
+    // Awaited: the hosted tools store the selection through the API (hosted/src/hostedSession.js).
+    await this.sessionManager.setSelectedChild(session.sessionId, child.childId, child.fullName);
     
     logger.info('Child selected', { 
       childId: child.childId,

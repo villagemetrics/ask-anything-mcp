@@ -61,7 +61,7 @@ export class ToolRegistry {
       getMedicationDetailedAnalysis: create(GetMedicationDetailedAnalysisTool, sessionManager, this.apiOptions),
       listNotableJournalEntries: create(ListNotableJournalEntriesTool, sessionManager, this.apiOptions),
       getHashtagAnalysis: create(GetHashtagAnalysisTool, sessionManager, this.apiOptions),
-      getVersionInfo: create(GetVersionInfoTool, autoUpdater, this.apiOptions),
+      getVersionInfo: create(GetVersionInfoTool, this.apiOptions),
       getProductHelp: create(GetProductHelpTool, sessionManager, this.apiOptions),
       submitProductFeedback: create(SubmitProductFeedbackTool, sessionManager, this.apiOptions),
     };
