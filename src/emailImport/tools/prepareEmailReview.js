@@ -1,7 +1,7 @@
 import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { MAX_LIST_SIZE } from '../importRequests.js';
-import { liveRequest, startingOverWhenBusy } from '../liveRequest.js';
+import { answerWhenStopped, liveRequest, startingOverWhenBusy } from '../liveRequest.js';
 import { loadWorkflowRules, sharingNotice } from '../workflowRules.js';
 
 const logger = createLogger('PrepareEmailReviewTool');
@@ -44,7 +44,12 @@ export class PrepareEmailReviewTool {
     const { context } = this;
     const { requestHandle, candidateHandles } = args || {};
     // The permission and the person's role over the child are current as of this request.
-    const request = await liveRequest(context, session, () => context.requests.resolve(requestHandle, session));
+    let request;
+    try {
+      request = await liveRequest(context, session, () => context.requests.resolve(requestHandle, session));
+    } catch (error) {
+      return answerWhenStopped(context, error);
+    }
     const list = await context.requests.freezeList(request, candidateHandles);
     logger.info({ event: 'email_import.list_fixed', size: list.candidateHandles.length, reviewMode: request.reviewMode }, 'Email import review list fixed');
 

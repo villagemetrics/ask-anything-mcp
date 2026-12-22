@@ -1,5 +1,5 @@
 VillageMetrics email import: workflow rules
-Version: 3
+Version: 4
 
 This file is the single source of the import rules. Each "=== name ===" section below is the
 description of the tool of that name. The "=== rules ===" section is returned in full by
@@ -43,6 +43,8 @@ Each item comes back as:
 - unchecked: no answer in time. Send it again while it says mayResend; after that tell the parent it could not be checked.
 A "new" result may name a supersededRef: the number of a forwarded copy you checked earlier. Drop that earlier ref and its handle. If you check a ref again with corrected values, use the handle from the latest check: it replaces the earlier one.
 
+If the result says ended, this import is over: give the parent its message. If it carries earlierOutcomes, emails were already sent from this request's list: report them as add_email_journal_entries describes. An email on the list in none of its groups was not sent.
+
 You may say "nothing new" only when the mailbox search finished completely and every item came back new or omit, with none new.
 
 === prepare_email_review ===
@@ -58,6 +60,8 @@ Then, in "review" mode, present the list once:
 - Give one short line per email: its date, its sender and the observation in a few words.
 - Ask one question: whether to add these emails.
 Then stop and wait for the parent's own reply. Only a clear yes approves the list, and it approves that list alone. A no, an unclear answer or no reply adds nothing. If the parent wants a different list (leave one out), call this tool again with the changed list and ask again.
+
+If the result says ended, there is no new list: give the parent its message. If it carries earlierOutcomes, emails were already sent from this request's list: report them as add_email_journal_entries describes. An email on the list in none of its groups was not sent.
 
 Never call this with an empty list: with nothing new there is nothing to approve.
 
@@ -75,7 +79,7 @@ VillageMetrics checks every addition itself, whatever the parent approved. Each 
 - uncertain: no confirmation arrived. Send the same item again unchanged, with the same list handle; an email already saved is never added twice.
 - not_attempted: not sent this time. Send it in another call with the same list handle.
 An item marked alreadyReported was answered in an earlier call and is in no total of this one. If you received that call's answer, do not report or count it again. If that answer never reached you (the call was cancelled, timed out or lost), this is its outcome: report and count it now.
-If the result says ended, the import is over and nothing more can be sent under this list, not_attempted items included: tell the parent which emails were not sent, and that a new import can add them. It may carry earlierOutcomes: the handles of the list's other emails, grouped by what earlier calls left for them (added, failed meaning not saved, uncertain, omit). Report and count each added, failed or uncertain one you have not already reported; an omitted one is still never mentioned or counted. Tell the parent that an uncertain one may be in the journal (it is, when saved is true), and that a new import will not add it twice.
+If the result says ended, the import is over and nothing more can be sent under this list, not_attempted items included: tell the parent which emails were not sent, and that a new import can add them. The result may carry earlierOutcomes: the handles of the list's other emails, grouped by what earlier calls left for them (added, failed meaning not saved, uncertain, omit). Report and count each added, failed or uncertain one you have not already reported; an omitted one is still never mentioned or counted. Tell the parent that an uncertain one may be in the journal (it is, when saved is true), and that a new import will not add it twice.
 Never change an item after you first sent it. If a call is refused as too large, send the same items in smaller calls, in the same order.
 
 Afterwards tell the parent how many emails were added, and name each one that failed or is still uncertain with what they can do. If the result carries a message, pass it on.

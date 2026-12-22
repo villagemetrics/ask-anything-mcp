@@ -3,7 +3,7 @@ import { createLogger } from '../../utils/logger.js';
 import * as identity from '../identity.js';
 import { refusalMessage } from '../importApi.js';
 import { ImportStateError, isSameOriginal, sha256 } from '../importRequests.js';
-import { liveRequest, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
+import { answerWhenStopped, liveRequest, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
 import { MAX_AGE_MS, PeriodError, resolveArrivalInstant } from '../searchPeriod.js';
 import { loadWorkflowRules } from '../workflowRules.js';
 
@@ -77,7 +77,12 @@ export class CheckEmailImportsTool {
   async run(args, session, call) {
     const { context } = this;
     const { requestHandle, items } = args || {};
-    const request = await liveRequest(context, session, () => context.requests.resolve(requestHandle, session));
+    let request;
+    try {
+      request = await liveRequest(context, session, () => context.requests.resolve(requestHandle, session));
+    } catch (error) {
+      return answerWhenStopped(context, error);
+    }
     if (request.discoveryClosed) {
       throw new ImportStateError('The list for this request is already fixed, so no more emails can be checked. To look for other emails, call begin_email_import again.');
     }

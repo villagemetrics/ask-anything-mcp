@@ -106,9 +106,11 @@ const PINNED = [
 
   // Remote AI Access, AC-IMPORT-04: when an import stops, the parent hears what was saved and what could not be confirmed.
   ['AC-IMPORT-04', 'add_email_journal_entries', 'If the result says ended, the import is over and nothing more can be sent under this list, not_attempted items included: tell the parent which emails were not sent, and that a new import can add them.'],
-  ['AC-IMPORT-04', 'add_email_journal_entries', 'It may carry earlierOutcomes: the handles of the list\'s other emails, grouped by what earlier calls left for them (added, failed meaning not saved, uncertain, omit).'],
+  ['AC-IMPORT-04', 'add_email_journal_entries', 'The result may carry earlierOutcomes: the handles of the list\'s other emails, grouped by what earlier calls left for them (added, failed meaning not saved, uncertain, omit).'],
   ['AC-IMPORT-04', 'add_email_journal_entries', 'Report and count each added, failed or uncertain one you have not already reported; an omitted one is still never mentioned or counted.'],
-  ['AC-IMPORT-04', 'add_email_journal_entries', 'Tell the parent that an uncertain one may be in the journal (it is, when saved is true), and that a new import will not add it twice.']
+  ['AC-IMPORT-04', 'add_email_journal_entries', 'Tell the parent that an uncertain one may be in the journal (it is, when saved is true), and that a new import will not add it twice.'],
+  ['AC-IMPORT-04', 'check_email_imports', 'If it carries earlierOutcomes, emails were already sent from this request\'s list: report them as add_email_journal_entries describes. An email on the list in none of its groups was not sent.'],
+  ['AC-IMPORT-04', 'prepare_email_review', 'If it carries earlierOutcomes, emails were already sent from this request\'s list: report them as add_email_journal_entries describes. An email on the list in none of its groups was not sent.']
 ];
 
 describe('Email import workflow rules', function () {
@@ -136,8 +138,8 @@ describe('Email import workflow rules', function () {
     });
   }
 
-  it('is version 3: numeric refs, the hosted permission by its name in the app, and what an ended import still reports', function () {
-    expect(loadWorkflowRules().version).to.equal('3');
+  it('is version 4: numeric refs, the hosted permission by its name in the app, and what an ended import still reports', function () {
+    expect(loadWorkflowRules().version).to.equal('4');
     expect(descriptions.check_email_imports).to.include('- ref: your own number for the email (1, 2, 3 and so on), unique in this request. Never a name or other text.');
     expect(descriptions.check_email_imports).to.include('A "new" result may name a supersededRef: the number of a forwarded copy you checked earlier.');
     expect(rules).to.include('You cannot edit or delete journal entries, change anyone\'s access, or turn on "Let Claude make changes". If asked, say that this is done in the VillageMetrics app, under AI Tool Access.');

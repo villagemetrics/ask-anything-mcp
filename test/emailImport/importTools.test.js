@@ -1379,6 +1379,267 @@ describe('Email import tools', function () {
       expect(ended.earlierOutcomes).to.deep.equal({ uncertain: [{ candidateHandle: handles[0], saved: 'unknown' }] });
     });
 
+    describe('AC-IMPORT-04: two calls that overlap on one list', function () {
+      const busy = { status: 503, data: { code: 'EMAIL_IMPORT_BUSY', saved: false } };
+      const mailsOf = count => Array.from({ length: count }, (_, index) =>
+        report({ ref: index + 1, subject: `Day ${index + 1}`, internetMessageId: `<day-${index + 1}@mail.lincoln.example>` }));
+      const storedStatuses = () => [...rows.stored(CONNECTION_ID, CHILD_ID)].filter(([suffix]) => suffix.includes('#c#')).map(([, row]) => row.status);
+      /** Call options that run `work` once, after the call has read the request and before it sends anything. */
+      const meanwhile = work => {
+        let done = false;
+        return { confirmRunning: async () => {
+          if (!done) { done = true; await work(); }
+          return true;
+        } };
+      };
+
+      it('reports what the other call saved when the import ends, on and off the items this call carried', async function () {
+        const mails = mailsOf(5);
+        const { handles, list } = await reviewed(mails);
+        const items = mails.map((mail, index) => additionOf(mail, handles[index]));
+        const other = await invocation();
+        const theirs = sent => other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: sent });
+        // While this call's first email is on its way, the other call saves the second and fourth.
+        // Then the parent turns the permission off, and VillageMetrics refuses the first.
+        fake.script('add', async () => {
+          expect(await theirs([items[1], items[3]])).to.include({ added: 2 });
+          return { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } };
+        });
+        const ended = await add(list.listHandle, items.slice(0, 3));
+        expect(ended.results.map(item => [item.outcome, item.alreadyReported])).to.deep.equal(
+          [['failed', undefined], ['added', true], ['not_attempted', undefined]]);
+        expect(ended).to.include({ ended: true, message: CHANGES_OFF, added: 0, failed: 1, notAttempted: 1 });
+        // The fifth email was never sent, so it is in no group.
+        expect(ended.earlierOutcomes).to.deep.equal({ added: [handles[3]] });
+      });
+
+      it('reports what the other call saved when that call ends the import, whenever this one finds out', async function () {
+        const mails = mailsOf(3);
+        const { handles, list } = await reviewed(mails);
+        const items = mails.map((mail, index) => additionOf(mail, handles[index]));
+        const other = await invocation();
+        const theirs = async () => {
+          fake.script('add', undefined, { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } });
+          expect(await other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: items.slice(0, 2) }))
+            .to.include({ added: 1, failed: 1, ended: true });
+        };
+        // The other call's refusal is confirmed: its email is reported not saved, never unconfirmed.
+        const ended = await add(list.listHandle, items, 'approvedList', meanwhile(theirs));
+        expect(ended.results.map(item => [item.outcome, item.alreadyReported])).to.deep.equal(
+          [['added', true], ['failed', true], ['not_attempted', undefined]]);
+        expect(ended).to.include({ ended: true, added: 0, failed: 0, uncertain: 0, notAttempted: 1 });
+
+        // The same when it finds out as it fixes the list's decision, the first thing it stores.
+        await build();
+        const next = await reviewed(mails);
+        const another = await invocation();
+        const nextItems = mails.map((mail, index) => additionOf(mail, next.handles[index]));
+        const write = rows.write.bind(rows);
+        rows.write = async (...args) => {
+          rows.write = write;
+          fake.script('add', undefined, { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } });
+          await another('add_email_journal_entries', { listHandle: next.list.listHandle, decision: 'approvedList', items: nextItems.slice(0, 2) });
+          return write(...args);
+        };
+        const late = await add(next.list.listHandle, [nextItems[2]]);
+        expect(late.results.map(item => item.outcome)).to.deep.equal(['not_attempted']);
+        expect(late.earlierOutcomes).to.deep.equal({ added: [next.handles[0]], failed: [{ candidateHandle: next.handles[1], code: 'MCP_CHANGES_DISABLED' }] });
+      });
+
+      it('keeps an email uncertain when the other call sent it first and this one is refused', async function () {
+        const refusals = [
+          [{ status: 401, data: { error: 'Invalid or expired token' } }, UNCONFIRMED_AT_END],
+          [{ status: 403, data: { code: 'MCP_CHANGES_DISABLED' } }, UNCONFIRMED_AT_END],
+          [{ status: 409, data: { code: 'MCP_PERMISSION_STALE' } }, UNCONFIRMED_AT_END],
+          ['other words', 'This email was already sent with different text'],
+          ['no text', 'The text is empty.'],
+          [busy, 'did not confirm whether this email was saved']
+        ];
+        for (const [refusal, reason] of refusals) {
+          await build();
+          const { handles, list } = await reviewed([report()]);
+          const item = additionOf(report(), handles[0]);
+          const other = await invocation();
+          const theirs = async () => {
+            fake.script('add', 'no_reply', 'no_reply', 'no_reply');
+            const answer = await other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: [item] });
+            expect(answer.results[0]).to.include({ outcome: 'uncertain' });
+            if (typeof refusal !== 'string') fake.script('add', refusal, refusal, refusal, refusal);
+          };
+          let result;
+          if (refusal === 'no text') {
+            // Refused before anything is asked of the call's budget: the other call runs after this one's
+            // read. The list's decision is fixed first, so that this call does not start over.
+            await add(list.listHandle, [item], 'approvedList', { confirmRunning: async () => false });
+            const readRequest = rows.readRequest.bind(rows);
+            rows.readRequest = async (...args) => {
+              rows.readRequest = readRequest;
+              const read = await readRequest(...args);
+              await theirs();
+              return read;
+            };
+            result = await add(list.listHandle, [{ ...item, text: ' ' }]);
+          } else {
+            result = await add(list.listHandle, [refusal === 'other words' ? { ...item, text: 'Other words.' } : item], 'approvedList', meanwhile(theirs));
+          }
+          expect(result.results[0], reason).to.include({ outcome: 'uncertain', saved: 'unknown' });
+          expect(result.results[0].reason, reason).to.include(reason);
+          expect(result, reason).to.include({ failed: 0, uncertain: 1 });
+          // Stored as unconfirmed still, so no later call says "not saved" either.
+          expect(storedStatuses(), reason).to.deep.equal(['uncertain']);
+        }
+      });
+
+      it('keeps an email uncertain when this call sent it first and the other sends it before this one is refused', async function () {
+        const { handles, list } = await reviewed([report()]);
+        const item = additionOf(report(), handles[0]);
+        const other = await invocation();
+        let theirs;
+        fake.script('add', async () => {
+          fake.script('add', 'no_reply', 'no_reply', 'no_reply', busy, busy, busy);
+          theirs = await other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: [item] });
+          return busy;
+        });
+        const mine = await add(list.listHandle, [item]);
+        expect(theirs.results[0]).to.include({ outcome: 'uncertain', saved: 'unknown' });
+        expect(mine.results[0]).to.include({ outcome: 'uncertain', saved: 'unknown' });
+        expect(storedStatuses()).to.deep.equal(['uncertain']);
+        expect(new Set(fake.requestsTo('add').map(request => request.body.attemptId)).size).to.equal(1);
+      });
+
+      it('keeps an email uncertain when this one is refused while the other call\'s send is still in flight', async function () {
+        for (const refusal of [busy, { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } }]) {
+          await build();
+          const { handles, list } = await reviewed([report()]);
+          const item = additionOf(report(), handles[0]);
+          const other = await invocation();
+          let answerTheirs;
+          let theirs;
+          fake.script('add', async () => {
+            await new Promise(sent => {
+              fake.script('add', () => { sent(); return new Promise(done => { answerTheirs = done; }); });
+              theirs = other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: [item] });
+            });
+            if (refusal === busy) fake.script('add', busy, busy, busy);
+            return refusal;
+          });
+          const mine = await add(list.listHandle, [item]);
+          expect(storedStatuses(), refusal.data.code).to.deep.equal(['sending']);
+          expect(mine.results[0], refusal.data.code).to.include({ outcome: 'uncertain', saved: 'unknown' });
+          expect(mine.results[0].reason, refusal.data.code).to.include('Another call sent this email');
+          expect(mine, refusal.data.code).to.include({ failed: 0, uncertain: 1 });
+          // Their save is then confirmed to them, whether or not the import has ended.
+          answerTheirs(undefined);
+          expect(await theirs, refusal.data.code).to.include({ added: 1 });
+        }
+      });
+
+      it('calls a list the other call finished complete, not an import to start again', async function () {
+        const mails = mailsOf(3);
+        const { handles, list } = await reviewed(mails);
+        const items = mails.map((mail, index) => additionOf(mail, handles[index]));
+        const other = await invocation();
+        const result = await add(list.listHandle, items.slice(0, 2), 'approvedList', meanwhile(async () => {
+          expect(await other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items })).to.include({ added: 3, complete: true });
+        }));
+        expect(result.results.map(item => [item.outcome, item.alreadyReported])).to.deep.equal([['added', true], ['added', true]]);
+        expect(result).to.include({ added: 0, notAttempted: 0, complete: true });
+        expect(result).to.not.have.any.keys('ended', 'message');
+        expect(result.earlierOutcomes).to.deep.equal({ added: [handles[2]] });
+        expect(fake.requestsTo('add')).to.have.length(3);
+      });
+
+      it('never replaces "saved" with "unknown"', async function () {
+        const { handles, list } = await reviewed([report()]);
+        const item = additionOf(report(), handles[0]);
+        const other = await invocation();
+        const handoffFailed = { status: 503, data: { code: 'EMAIL_IMPORT_HANDOFF_FAILED', saved: true } };
+        fake.script('add', async () => {
+          fake.script('add', handoffFailed, handoffFailed, handoffFailed, 'no_reply', 'no_reply');
+          await other('add_email_journal_entries', { listHandle: list.listHandle, decision: 'approvedList', items: [item] });
+          return 'no_reply';
+        });
+        expect((await add(list.listHandle, [item])).results[0]).to.include({ outcome: 'uncertain', saved: true });
+        grant.allowChanges = false;
+        expect((await add(list.listHandle, [item])).results[0]).to.include({ outcome: 'uncertain', saved: true });
+      });
+    });
+
+    it('AC-IMPORT-04: never calls an email unconfirmed that was not sent, or whose only send was refused', async function () {
+      const second = report({ ref: 2, subject: 'B', internetMessageId: undefined });
+      const stops = [
+        ['deadline', () => ({ receivedAt: clock - 40000 })],
+        ['cancelled', () => ({ confirmRunning: async () => false })]
+      ];
+      for (const [why, options] of stops) {
+        // Stopped before the first email went out, then the permission is turned off.
+        await build();
+        const { handles, list } = await reviewed([report(), second]);
+        const items = [additionOf(report(), handles[0]), additionOf(second, handles[1])];
+        expect((await add(list.listHandle, items, 'approvedList', options())).results.map(item => item.outcome), why).to.deep.equal(['not_attempted', 'not_attempted']);
+        grant.allowChanges = false;
+        const off = await add(list.listHandle, [items[0]]);
+        expect(off.results.map(item => item.outcome), why).to.deep.equal(['not_attempted']);
+        expect(off, why).to.include({ uncertain: 0, notAttempted: 1 });
+        expect(off, why).to.not.have.property('earlierOutcomes');
+        expect(fake.requests, why).to.deep.equal([]);
+
+        // Its first real send, in a later call, is refused: that is confirmed, not saved.
+        for (const refusal of [{ status: 401, data: {} }, { status: 403, data: { code: 'MCP_CHANGES_DISABLED' } }, { status: 409, data: { code: 'MCP_PERMISSION_STALE' } }]) {
+          await build();
+          const again = await reviewed([report()]);
+          const item = additionOf(report(), again.handles[0]);
+          await add(again.list.listHandle, [item], 'approvedList', options());
+          fake.script('add', refusal);
+          const refused = await add(again.list.listHandle, [item]);
+          expect(refused, `${why} ${refusal.status}`).to.include({ failed: 1, uncertain: 0, ended: true });
+        }
+        // The same when the request ended before that refusal could be stored.
+        await build();
+        const gone = await reviewed([report()]);
+        fake.script('add', () => { rows.selections.delete(CONNECTION_ID); return { status: 401, data: {} }; });
+        expect(await add(gone.list.listHandle, [additionOf(report(), gone.handles[0])]), why).to.include({ failed: 1, uncertain: 0, ended: true });
+      }
+    });
+
+    it('AC-IMPORT-04: tells what the request holds when the next call is a check or a review, not an addition', async function () {
+      const mails = [1, 2, 3, 4].map(ref => report({ ref, subject: `Day ${ref}`, internetMessageId: `<day-${ref}@mail.lincoln.example>` }));
+      for (const tool of ['check', 'prepare']) {
+        await build();
+        const { started, handles, list } = await reviewed(mails);
+        const items = mails.map((mail, index) => additionOf(mail, handles[index]));
+        const attempt = () => (tool === 'check' ? check(started.requestHandle, [report({ ref: 9, subject: 'More' })]) : prepare(started.requestHandle, handles));
+        fake.script('add', undefined, 'no_reply', 'no_reply', 'no_reply', { status: 400, data: { code: 'VALIDATION_ERROR', error: 'text: must be plain text' } });
+        await add(list.listHandle, items.slice(0, 3));
+        fake.requests.length = 0;
+        const held = {
+          child: 'Maya', complete: false, ended: true,
+          earlierOutcomes: {
+            added: [handles[0]], failed: [{ candidateHandle: handles[2], code: 'VALIDATION_ERROR' }], uncertain: [{ candidateHandle: handles[1], saved: 'unknown' }]
+          }
+        };
+        // Off: the request is left as it is, so each call that asks is told.
+        grant.allowChanges = false;
+        expect(await attempt(), tool).to.deep.equal({ ...held, message: CHANGES_OFF });
+        expect(await attempt(), tool).to.deep.equal({ ...held, message: CHANGES_OFF });
+        // Off and on: the call that finds out ends the request, so it is the one that tells. A call
+        // still running stores its outcome as the request ends, and that is told too.
+        grant.allowChanges = true;
+        grant.permissionVersion = 'pv-2';
+        const write = rows.write.bind(rows);
+        rows.write = async (...args) => {
+          rows.write = write;
+          const [suffix, row] = [...rows.stored(CONNECTION_ID, CHILD_ID)].find(([, stored]) => stored.status === 'uncertain');
+          rows.rows.set(rows.key(CONNECTION_ID, CHILD_ID, suffix), { ...row, status: 'added', settled: true });
+          return write(...args);
+        };
+        expect(await attempt(), tool).to.deep.equal({ ...held, message: STALE,
+          earlierOutcomes: { added: [handles[0], handles[1]], failed: held.earlierOutcomes.failed } });
+        expect(fake.requests, tool).to.deep.equal([]);
+        expect((await rejection(add(list.listHandle, [items[3]]))).message, tool).to.include('no longer active');
+      }
+    });
+
     it('keeps what a call confirmed when another conversation ends the request partway through it', async function () {
       const mails = [1, 2, 3].map(ref => report({ ref, subject: `Day ${ref}`, internetMessageId: `<day-${ref}@mail.lincoln.example>` }));
       const { handles, list } = await reviewed(mails);

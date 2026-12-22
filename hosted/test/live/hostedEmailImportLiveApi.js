@@ -647,6 +647,48 @@ describe('Hosted email import against the real API', function () {
       expect(await storedImports(mayaId)).to.have.length(before + 3);
     });
 
+    it('tells Claude what an overlapping call saved when the permission is turned off, and answers a check or a review the same way', async function () {
+      const assistant = await assistantOf(lindseys, 'auto');
+      const mails = [email(), email(), email(), email(), email()];
+      const { started, handles, list, items } = await listOf(assistant, mayaId, mails);
+      const before = (await storedImports(mayaId)).length;
+
+      // The parent stopped Claude's first call, which runs on: it saves the first, second and
+      // fourth emails while Claude's next call is sending the first. Then the parent turns the
+      // switch off, so that call is refused for an email the other one has saved.
+      const abandoned = await assistantOf(lindseys, 'auto');
+      let additions = 0;
+      live.intercept = async request => {
+        if (!isPostTo(request, importPath(mayaId)) || ++additions !== 1) return;
+        expect(await abandoned.add(list.listHandle, [items[0], items[1], items[3]])).to.include({ added: 3 });
+        await setChanges(lindsey, false);
+      };
+      const result = await assistant.add(list.listHandle, items.slice(0, 3));
+      live.intercept = undefined;
+      expect(additions).to.equal(4);
+      expect(result, JSON.stringify(result)).to.include({ added: 0, failed: 0, uncertain: 0, notAttempted: 1, ended: true, message: CHANGES_OFF });
+      expect(result.results.map(item => [item.outcome, item.alreadyReported])).to.deep.equal(
+        [['added', true], ['added', true], ['not_attempted', undefined]]);
+      expect(result.earlierOutcomes).to.deep.equal({ added: [handles[3]] });
+      expect(await storedImports(mayaId)).to.have.length(before + 3);
+
+      // Another list, with one email saved from it. The parent turns the switch off, then on.
+      // Claude's next calls are not additions, and are still told of the save.
+      await setChanges(lindsey, true);
+      const next = await listOf(assistant, mayaId, [email(), email()]);
+      expect(await assistant.add(next.list.listHandle, next.items.slice(0, 1))).to.include({ added: 1, complete: false });
+      await setChanges(lindsey, false);
+      const held = { child: 'Maya', complete: false, ended: true, earlierOutcomes: { added: [next.handles[0]] } };
+      const review = await assistant.prepare(next.started.requestHandle, next.handles);
+      expect(review, JSON.stringify(review)).to.deep.equal({ ...held, message: CHANGES_OFF });
+      await setChanges(lindsey, true);
+      const check = await assistant.check(next.started.requestHandle, [email()]);
+      expect(check, JSON.stringify(check)).to.deep.equal({ ...held, message: STALE });
+      expect((await assistant.add(next.list.listHandle, next.items.slice(1))).error).to.include('no longer active');
+      expect((await assistant.check(started.requestHandle, [email()])).error).to.include('no longer active');
+      expect(await storedImports(mayaId)).to.have.length(before + 4);
+    });
+
     it('reports a save it could not confirm when the approval ends before the retry, and lapses the list for a new approval', async function () {
       const assistant = await assistantOf(lindseys, 'legacy');
       const mails = [email(), email()];

@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { refusalMessage, UNCONFIRMED_AT_END } from '../importApi.js';
 import { ImportBusyError, ImportStateError, sha256 } from '../importRequests.js';
-import { liveRequest, PermissionStopped, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
+import { earlierOutcomes, liveRequest, PermissionStopped, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
 import { PeriodError, resolveArrivalInstant } from '../searchPeriod.js';
 import { loadWorkflowRules } from '../workflowRules.js';
 
@@ -23,6 +24,10 @@ const UNCONFIRMED_UNSENT = 'An earlier call did not confirm whether this email w
   'Send it again with the same list handle: an email already saved is never added twice.';
 const UNCONFIRMED_REFUSED = 'It was not sent again. An earlier call did not confirm whether this email was saved, so it may be in the journal. ' +
   'Send it again exactly as it was first sent, with the same list handle: an email already saved is never added twice.';
+
+const UNCONFIRMED_ELSEWHERE = 'Another call sent this email at the same time and has not confirmed whether it was saved, so it may be in the journal. ' +
+  'Send it again, or start a new import if this one has ended: an email already saved is never added twice.';
+const SENT_DIFFERENTLY = 'This email was already sent with different text or sender name. An email cannot change after it was first sent.';
 
 /** Why one item was not sent. The message names no email content. */
 class ItemRefusal extends Error {}
@@ -90,114 +95,136 @@ export class AddEmailJournalEntriesTool {
     const { listHandle, decision, items } = args || {};
     let live;
     try {
-      live = await liveRequest(context, session, () => context.requests.resolveList(listHandle, session), { reportWhenOff: true });
+      live = await liveRequest(context, session, () => context.requests.resolveList(listHandle, session));
     } catch (error) {
       // The parent turned the permission off, or off and on, since this import's last call.
       // Nothing is sent, and the answer still says what the request holds.
-      if (error instanceof PermissionStopped && error.resolved) return this.stoppedBeforeSending(error.resolved, items, error.message);
+      if (error instanceof PermissionStopped && error.request) return this.stoppedBeforeSending(error.request, items, error.message);
       throw error;
     }
+    const { requests } = context;
     const { request, list } = live;
     this.requireDecision(list, decision);
     this.requireListOrder(list, items);
-    // One decision per list, fixed before the first email is sent.
-    await context.requests.freezeDecision(request, decision);
     const budget = context.budgetFor(call);
+    // Marks each email this call sends as sent by it (importRequests.js, markSending).
+    const sendId = randomUUID();
 
-    const results = [];
+    // One entry per item, in order: its result, or a function that reads it from the candidate.
+    // Another call may be adding the same emails right now, so whatever this call did not settle
+    // itself is worked out at the end, from what is stored then.
+    const entries = [];
     let stop;
     let endedMessage;
+    // Whether the request was ended by something other than a refusal this call met itself.
+    let endedElsewhere = false;
+    const end = message => { stop = 'ended'; endedMessage = message; };
+    const sendNothingMore = error => {
+      if (!endedMeanwhile(error)) throw error;
+      endedElsewhere = true;
+      end(error.message);
+    };
+
+    // One decision per list, fixed before the first email is sent.
+    try {
+      await requests.freezeDecision(request, decision);
+    } catch (error) {
+      sendNothingMore(error);
+    }
     for (const item of items) {
       const candidate = request.candidates.get(item.candidateHandle);
-      // What an earlier call left unconfirmed, read before this call touches the email.
-      let unconfirmedBefore = context.requests.unconfirmed(candidate);
+      const push = result => entries.push({ candidate, result });
+      const notSent = () => this.notSent(candidate, stop);
       if (stop) {
-        results.push(this.notSent(candidate, stop, unconfirmedBefore));
+        push(notSent);
+        continue;
+      }
+      if (requests.isSettled(candidate)) {
+        // Already answered in an earlier call: the same outcome, reported once.
+        push(this.reported(candidate));
         continue;
       }
       let addition;
+      let digest;
       try {
-        addition = await this.additionFor(request, candidate, item);
+        ({ addition, digest } = this.additionFor(request, candidate, item));
       } catch (error) {
-        if (endedMeanwhile(error)) {
-          // The request ended before this email's attempt was fixed, so it was never sent.
-          stop = 'ended';
-          endedMessage = error.message;
-          results.push(this.notSent(candidate, stop, unconfirmedBefore));
-          continue;
-        }
         if (!(error instanceof ItemRefusal)) throw error;
-        // Refusing what was sent now says nothing about what an earlier call sent: an answer
-        // already stored stands, and an email never confirmed may be saved.
-        if (context.requests.isSettled(candidate)) results.push(this.reported(candidate));
-        else results.push(unconfirmedBefore
-          ? { candidateHandle: candidate.handle, outcome: 'uncertain', saved: unconfirmedBefore.saved, reason: `${error.message} ${UNCONFIRMED_REFUSED}` }
-          : { candidateHandle: candidate.handle, outcome: 'failed', reason: error.message, retryable: false });
+        push(() => this.refused(candidate, error.message));
         continue;
       }
-      if (context.requests.isSettled(candidate)) {
-        // Already answered in an earlier call: the same outcome, reported once.
-        results.push(this.reported(candidate));
-        continue;
-      }
-      // Before each addition: not cancelled, ten seconds left and, on the earlier protocol, the call still running.
+      // Before each addition: not cancelled, ten seconds left and, on the earlier protocol, the
+      // call still running. Only then is the email marked as sending: one that never went out
+      // must not look as if it had.
       if (!(await budget.confirm())) {
         stop = budget.stopReason();
-        results.push(this.notSent(candidate, stop, unconfirmedBefore));
+        push(notSent);
         continue;
       }
-      // An email refused earlier with nothing saved is in flight again from here.
+      let unconfirmedBefore;
       try {
-        if (await context.requests.markSentAgain(request, candidate)) {
-          // Another call moved it on first: its stored answer stands, or its attempt is the one unconfirmed.
-          if (context.requests.isSettled(candidate)) {
-            results.push(this.reported(candidate));
-            continue;
-          }
-          unconfirmedBefore = context.requests.unconfirmed(candidate);
-        }
+        unconfirmedBefore = await requests.markSending(request, candidate, digest, sendId);
       } catch (error) {
-        if (!endedMeanwhile(error)) throw error;
-        stop = 'ended';
-        endedMessage = error.message;
-        results.push(this.notSent(candidate, stop, unconfirmedBefore));
+        // The request ended before this email was marked, so this call never sent it.
+        sendNothingMore(error);
+        push(notSent);
+        continue;
+      }
+      if (requests.isSettled(candidate)) {
+        push(this.reported(candidate));
+        continue;
+      }
+      if (candidate.submissionDigest !== digest) {
+        push(() => this.refused(candidate, SENT_DIFFERENTLY));
         continue;
       }
 
-      const answer = await context.api.add(request.childId, addition, budget, { unconfirmed: unconfirmedBefore });
+      const answer = await context.api.add(request.childId, { ...addition, attemptId: candidate.attemptId }, budget, { unconfirmed: unconfirmedBefore });
+      let result;
+      let toStore;
       if (answer.outcome === 'ended') {
         // Authority was lost or the permission changed: nothing more is sent for this request.
-        await context.requests.end(request);
-        endedMessage = refusalMessage(answer.stop, answer.code, request.childLabel);
-        stop = 'ended';
+        end(refusalMessage(answer.stop, answer.code, request.childLabel));
         // An earlier request for this email, in this call or a previous one, may have saved it
         // without its answer arriving. The refusal does not settle that, so it stays uncertain.
-        results.push(answer.unconfirmed
-          ? { candidateHandle: candidate.handle, outcome: 'uncertain', saved: answer.unconfirmed.saved, reason: UNCONFIRMED_AT_END }
-          : { candidateHandle: candidate.handle, outcome: 'failed', reason: endedMessage, retryable: false });
-        continue;
+        result = answer.unconfirmed
+          ? { outcome: 'uncertain', saved: answer.unconfirmed.saved, reason: UNCONFIRMED_AT_END }
+          : { outcome: 'failed', reason: endedMessage, retryable: false };
+        // Nothing was saved: a call running beside this one must not find it still in flight.
+        toStore = answer.unconfirmed ? result : { ...result, retryable: true, code: answer.code };
+      } else {
+        result = this.resultFor(answer);
+        toStore = { ...result, code: answer.code };
+        if (answer.stop) stop = answer.stop;
       }
-      const result = this.resultFor(answer);
-      // Only the call that stores an outcome reports it; a call that lost that race passes on what is stored.
-      let first;
+      let stored = false;
       try {
-        first = await context.requests.settle(request, candidate, { ...result, code: answer.code });
+        stored = await requests.settle(request, candidate, toStore, sendId);
       } catch (error) {
-        if (!endedMeanwhile(error)) throw error;
         // The request ended while the API was answering. The API's answer stands and is reported
         // with everything confirmed before it; nothing more is sent.
-        stop = 'ended';
-        endedMessage = error.message;
-        results.push({ candidateHandle: candidate.handle, ...result });
-        continue;
+        if (!endedMessage || !endedMeanwhile(error)) sendNothingMore(error);
       }
-      results.push(first ? { candidateHandle: candidate.handle, ...result } : this.reported(candidate));
-      if (answer.stop) stop = answer.stop;
+      if (answer.outcome === 'ended') await requests.end(request);
+      // Only the call that stores a final outcome reports it as its own. One whose request had
+      // ended could not store it, and the API's word on a saved email still stands.
+      const mine = { candidateHandle: candidate.handle, ...result };
+      const confirmed = toStore.outcome !== 'uncertain' && toStore.retryable !== true;
+      push(confirmed && (stored || !requests.isSettled(candidate)) ? mine : () => this.sentWithoutSaving(candidate, mine, sendId));
     }
 
-    const complete = !endedMessage && await context.requests.readListSettled(request);
+    if (endedMessage) await requests.readAgain(request);
+    else {
+      const open = entries.filter(({ result }) => typeof result === 'function').map(({ candidate }) => candidate);
+      if (open.length) await requests.readAgain(request, open);
+    }
+    const results = entries.map(({ result }) => (typeof result === 'function' ? result() : result));
+    // Another call finished the list, which ended the request: that is the list done, not an
+    // import cut short. What that call added is still told, since its answer may never have arrived.
+    if (endedElsewhere && requests.isListSettled(request)) return this.answer(request, list, results, { stop, complete: true });
+    const complete = !endedMessage && await requests.readListSettled(request);
     // The request, and with it a skip-once instruction, ends when its list is done.
-    if (complete) await context.requests.end(request);
+    if (complete) await requests.end(request);
     return this.answer(request, list, results, { stop, complete, endedMessage });
   }
 
@@ -205,14 +232,14 @@ export class AddEmailJournalEntriesTool {
    * The answer of a call that sent nothing because the permission had changed before it
    * arrived: each item it carried, as far as the request knows it, and the rest of the list.
    */
-  stoppedBeforeSending({ request, list }, items, message) {
+  stoppedBeforeSending(request, items, message) {
+    const { list } = request;
     const onList = new Set(list.candidateHandles);
     const results = [];
     for (const item of Array.isArray(items) ? items : []) {
       const handle = item?.candidateHandle;
       if (!onList.delete(handle)) continue;
-      const candidate = request.candidates.get(handle);
-      results.push(this.notSent(candidate, 'ended', this.context.requests.unconfirmed(candidate)));
+      results.push(this.notSent(request.candidates.get(handle), 'ended'));
     }
     return this.answer(request, list, results, { stop: 'ended', complete: false, endedMessage: message });
   }
@@ -220,7 +247,8 @@ export class AddEmailJournalEntriesTool {
   answer(request, list, results, { stop, complete, endedMessage }) {
     const count = outcome => results.filter(result => result.outcome === outcome && !result.alreadyReported).length;
     const summary = { added: count('added'), failed: count('failed'), uncertain: count('uncertain'), notAttempted: count('not_attempted') };
-    const earlier = endedMessage ? this.earlierOutcomes(request, list, results) : {};
+    const earlier = stop === 'ended'
+      ? earlierOutcomes(this.context.requests, request, list, results.map(result => result.candidateHandle)) : {};
     const earlierCount = Object.values(earlier).reduce((total, emails) => total + emails.length, 0);
     logger.info({ event: 'email_import.added', ...summary, omitted: count('omit'), earlier: earlierCount, stop, complete }, 'Email import additions finished');
     return {
@@ -240,41 +268,46 @@ export class AddEmailJournalEntriesTool {
 
   /**
    * An item this call did not send. One answered in an earlier call keeps that answer, and one
-   * an earlier call could not confirm stays uncertain: it may be saved. Once the import has
+   * another call could not confirm stays uncertain: it may be saved. Once the import has
    * ended, an earlier refusal that could have been tried again is its answer too.
    */
-  notSent(candidate, stop, unconfirmedBefore) {
-    if (this.context.requests.isSettled(candidate) || (stop === 'ended' && candidate.status === 'retry')) return this.reported(candidate);
-    if (unconfirmedBefore) {
-      return { candidateHandle: candidate.handle, outcome: 'uncertain', saved: unconfirmedBefore.saved, reason: stop === 'ended' ? UNCONFIRMED_AT_END : UNCONFIRMED_UNSENT };
-    }
+  notSent(candidate, stop) {
+    const { requests } = this.context;
+    if (requests.isSettled(candidate) || (stop === 'ended' && candidate.status === 'retry')) return this.reported(candidate);
+    const unconfirmed = requests.unconfirmed(candidate);
+    if (unconfirmed) return this.uncertain(candidate, unconfirmed, stop === 'ended' ? UNCONFIRMED_AT_END : UNCONFIRMED_UNSENT);
     return { candidateHandle: candidate.handle, outcome: 'not_attempted', reason: NOT_ATTEMPTED_REASONS[stop] };
   }
 
   /**
-   * What an ended import holds for the emails of its list that this call did not carry, by
-   * outcome: each one an earlier call stored, and each email whose save was never confirmed.
-   * Nothing more can be asked of an ended request, so this is the last word on them. Kept to
-   * handles and codes, so that a whole list of 2,000 stays near the size of its review.
-   *
-   *   { added: [handle], failed: [{ candidateHandle, code }], uncertain: [{ candidateHandle, saved }], omit: [handle] }
+   * An item refused here, before it was sent. That says nothing about what another call sent:
+   * an answer already stored stands, and an email never confirmed may be saved.
    */
-  earlierOutcomes(request, list, results) {
+  refused(candidate, reason) {
     const { requests } = this.context;
-    const carried = new Set(results.map(result => result.candidateHandle));
-    const earlier = { added: [], failed: [], uncertain: [], omit: [] };
-    for (const handle of list.candidateHandles) {
-      if (carried.has(handle)) continue;
-      const candidate = request.candidates.get(handle);
-      const unconfirmed = requests.unconfirmed(candidate);
-      if (unconfirmed) earlier.uncertain.push({ candidateHandle: handle, saved: unconfirmed.saved });
-      else if (candidate.status === 'added' || candidate.status === 'omit') earlier[candidate.status].push(handle);
-      // Refused for good, or refused in a way that could have been tried again: not saved either way.
-      else if (candidate.status === 'failed' || candidate.status === 'retry') {
-        earlier.failed.push({ candidateHandle: handle, ...(candidate.outcomeCode ? { code: candidate.outcomeCode } : {}) });
-      }
-    }
-    return Object.fromEntries(Object.entries(earlier).filter(([, emails]) => emails.length));
+    if (requests.isSettled(candidate)) return this.reported(candidate);
+    const unconfirmed = requests.unconfirmed(candidate);
+    if (unconfirmed) return this.uncertain(candidate, unconfirmed, `${reason} ${UNCONFIRMED_REFUSED}`);
+    return { candidateHandle: candidate.handle, outcome: 'failed', reason, retryable: false };
+  }
+
+  /**
+   * An item this call sent with no save confirmed: refused, or never answered. `mine` speaks for
+   * this call's own send. Another call may have sent the same email since, and what that one
+   * confirmed, or could not confirm, is the email's outcome.
+   */
+  sentWithoutSaving(candidate, mine, sendId) {
+    const { requests } = this.context;
+    if (requests.isSettled(candidate)) return this.reported(candidate);
+    const unconfirmed = requests.unconfirmed(candidate);
+    if (mine.outcome === 'uncertain') return unconfirmed?.saved === true ? { ...mine, saved: true } : mine;
+    // Still marked as in flight by this call: the request ended before the refusal could be stored.
+    const onlyMine = candidate.status === 'sending' && candidate.sendId === sendId;
+    return unconfirmed && !onlyMine ? this.uncertain(candidate, unconfirmed, UNCONFIRMED_ELSEWHERE) : mine;
+  }
+
+  uncertain(candidate, { saved }, reason) {
+    return { candidateHandle: candidate.handle, outcome: 'uncertain', saved, reason };
   }
 
   requireDecision(list, decision) {
@@ -299,10 +332,11 @@ export class AddEmailJournalEntriesTool {
   }
 
   /**
-   * The API request for one item, creating its attempt on first use. Refuses an item that
-   * differs from the email its handle was checked as, or from what was first sent.
+   * The API request for one item, without its attempt ID, and the digest its attempt is frozen
+   * with. Refuses an item that differs from the email its handle was checked as, or from what
+   * was first sent.
    */
-  async additionFor(request, candidate, item) {
+  additionFor(request, candidate, item) {
     const senderAddress = typeof item.senderAddress === 'string' ? item.senderAddress.trim() : '';
     const subject = typeof item.subject === 'string' ? item.subject : '';
     let arrivedAtMs;
@@ -322,14 +356,10 @@ export class AddEmailJournalEntriesTool {
     }
     const senderName = typeof item.senderName === 'string' ? item.senderName.trim() : '';
     const digest = sha256(JSON.stringify([senderName, item.text]));
-    const attempt = await this.context.requests.freezeAttempt(request, candidate, digest);
-    if (attempt.digest !== digest) {
-      throw new ItemRefusal('This email was already sent with different text or sender name. An email cannot change after it was first sent.');
-    }
-    return {
+    if (candidate.attemptId && candidate.submissionDigest !== digest) throw new ItemRefusal(SENT_DIFFERENTLY);
+    const addition = {
       ...(candidate.exactKey ? { exactKey: candidate.exactKey } : {}),
       permissionVersion: request.permissionVersion,
-      attemptId: attempt.attemptId,
       arrivedAt: new Date(arrivedAtMs).toISOString(),
       timeZone: request.timeZone,
       senderAddress,
@@ -338,6 +368,7 @@ export class AddEmailJournalEntriesTool {
       text: item.text,
       ...(candidate.forwarded ? { forwarded: true } : {})
     };
+    return { addition, digest };
   }
 
   /** An outcome answered in an earlier call, rebuilt from the codes kept for it. */

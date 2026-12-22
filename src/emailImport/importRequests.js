@@ -16,8 +16,9 @@
  *   await requests.recordChecks(request, { candidates, superseded, unchecked });
  *   const list = await requests.freezeList(request, candidateHandles);
  *   await requests.freezeDecision(request, 'approvedList');
- *   await requests.freezeAttempt(request, candidate, digest);            // the attempt ID to send
- *   await requests.settle(request, candidate, result);                   // false if another call settled it first
+ *   await requests.markSending(request, candidate, digest, sendId);      // just before it is sent; the attempt ID is then on the candidate
+ *   await requests.settle(request, candidate, result, sendId);           // false if another call's outcome or send stands instead
+ *   await requests.readAgain(request);                                   // what calls running beside this one have stored since
  *   await requests.end(request);
  *
  * `rows` is the storage boundary (hosted/src/importRows.js in the hosted function):
@@ -379,44 +380,37 @@ export class ImportRequests {
   }
 
   /**
-   * The attempt this email is sent under: frozen with a digest of its sender name and text
-   * before the first dispatch, and reused by every retry from any call.
+   * Mark this email as in flight, just before it is sent, so that a call that dies from here
+   * leaves it unconfirmed and not "not saved". The first call to send it freezes its attempt ID
+   * with a digest of its sender name and text; every later send, from any call, reuses them.
+   * `sendId` names the call sending it: settle uses it to tell whether another call has sent
+   * the email since.
+   *
+   * Resolves to what was unconfirmed before this send ({ saved } or null). When another call
+   * moved the email on first, the candidate holds what is stored, and nothing is marked if that
+   * is a settled outcome or an attempt with another digest: the caller looks at both.
    */
-  async freezeAttempt(request, candidate, digest) {
-    if (!candidate.attemptId) {
-      const attemptId = randomUUID();
-      const refused = await this.write(request, null, [{ suffix: `#c#${candidate.id}`,
-        set: { attemptId, submissionDigest: digest, status: 'sending' }, where: { attemptId: null } }]);
+  async markSending(request, candidate, digest, sendId) {
+    for (;;) {
+      if (this.isSettled(candidate) || (candidate.attemptId && candidate.submissionDigest !== digest)) return this.unconfirmed(candidate);
+      const before = this.unconfirmed(candidate);
+      const first = !candidate.attemptId;
+      const set = {
+        sendId,
+        ...(first ? { attemptId: randomUUID(), submissionDigest: digest } : {}),
+        // One already in flight or unconfirmed keeps what is known of it.
+        ...(before ? {} : { status: 'sending' })
+      };
+      const refused = await this.write(request, null, [{ suffix: `#c#${candidate.id}`, set,
+        where: first ? { attemptId: null } : { attemptId: candidate.attemptId, status: candidate.status } }]);
       if (refused === -1) {
-        Object.assign(candidate, { attemptId, submissionDigest: digest, status: 'sending' });
-      } else {
-        // Another call froze it first: that attempt is the one to use.
-        const stored = (await this.rows.readRequest(this.connectionId, request.childId, `import#${request.id}#c#${candidate.id}`))
-          .get(`import#${request.id}#c#${candidate.id}`);
-        if (!stored?.attemptId) throw new ImportBusyError(BUSY);
-        Object.assign(candidate, stored);
+        Object.assign(candidate, set);
+        return before;
       }
+      // Another call moved the email on: decide again from what it stored.
+      await this.readAgain(request, [candidate]);
+      if (!candidate.attemptId) throw new ImportBusyError(BUSY);
     }
-    return { attemptId: candidate.attemptId, digest: candidate.submissionDigest };
-  }
-
-  /**
-   * Before an email is sent again after a refusal that saved nothing: mark it as in flight, so
-   * a call that dies from here leaves it unconfirmed, not "not saved". Resolves true when
-   * another call moved the email on first; the candidate then holds what is stored.
-   */
-  async markSentAgain(request, candidate) {
-    if (candidate.status !== 'retry') return false;
-    const refused = await this.write(request, null, [{ suffix: `#c#${candidate.id}`,
-      set: { status: 'sending' }, where: { attemptId: candidate.attemptId, status: 'retry' } }]);
-    if (refused === -1) {
-      candidate.status = 'sending';
-      return false;
-    }
-    const suffix = `import#${request.id}#c#${candidate.id}`;
-    const stored = (await this.rows.readRequest(this.connectionId, request.childId, suffix)).get(suffix);
-    if (stored) Object.assign(candidate, stored);
-    return true;
   }
 
   isSettled(candidate) {
@@ -428,7 +422,7 @@ export class ImportRequests {
    * never came (true when the API said it was saved, 'unknown' otherwise) or an attempt frozen
    * with no outcome recorded, since the call that froze it may have died after sending. Null
    * for an email that was never sent, was answered, or whose last request was refused before
-   * any write (markSentAgain marks it as sending before it is sent again).
+   * any write (markSending marks it as sending before it is sent again).
    */
   unconfirmed(candidate) {
     if (candidate.status === 'uncertain') return { saved: candidate.saved };
@@ -437,25 +431,44 @@ export class ImportRequests {
   }
 
   /**
-   * Keep one email's outcome, as codes only. Resolves false when another call settled the
-   * email first, so that only one call ever reports it.
+   * Keep one email's outcome, as codes only. An outcome that cannot change is kept unless
+   * another call settled the email first, so that only one call ever reports it. A refusal that
+   * saved nothing, or a missing answer, speaks for this call's own send alone: it is kept only
+   * while no other call has sent the email since. Resolves false when what is stored stands
+   * instead; the candidate then holds it.
    */
-  async settle(request, candidate, result) {
+  async settle(request, candidate, result, sendId) {
     const fields = { status: result.outcome === 'failed' && result.retryable ? 'retry' : result.outcome };
     if (result.outcome === 'added') Object.assign(fields, { journalEntryId: result.journalEntryId, date: result.date, analysis: result.analysis });
     if (result.outcome === 'uncertain') fields.saved = result.saved;
     if (result.code) fields.outcomeCode = result.code;
     const final = SETTLED.has(fields.status);
+    const where = { attemptId: candidate.attemptId, settled: null };
+    if (fields.status === 'retry') Object.assign(where, { status: 'sending', sendId });
+    // "Saved" is never replaced by "unknown".
+    else if (fields.status === 'uncertain' && fields.saved !== true) Object.assign(where, { sendId, saved: candidate.saved ?? null });
     const refused = await this.write(request, null, [{ suffix: `#c#${candidate.id}`,
-      set: { ...fields, ...(final ? { settled: true } : {}) }, where: { attemptId: candidate.attemptId, settled: null } }]);
+      set: { ...fields, ...(final ? { settled: true } : {}) }, where }]);
     if (refused !== -1) {
-      const stored = (await this.rows.readRequest(this.connectionId, request.childId, `import#${request.id}#c#${candidate.id}`))
-        .get(`import#${request.id}#c#${candidate.id}`);
-      if (stored) Object.assign(candidate, stored);
+      await this.readAgain(request, [candidate]);
       return false;
     }
     Object.assign(candidate, fields);
     return true;
+  }
+
+  /**
+   * Read emails of this request again, into the candidates this call holds: the given ones, or
+   * every one. Calls that overlap each work from the copy they read when they began. Once a
+   * request has ended nothing more is written to it, so a read after that is the last word.
+   */
+  async readAgain(request, candidates) {
+    const prefix = `import#${request.id}#c#`;
+    const read = suffix => this.rows.readRequest(this.connectionId, request.childId, suffix);
+    const stored = candidates
+      ? new Map((await Promise.all(candidates.map(candidate => read(`${prefix}${candidate.id}`)))).flatMap(found => [...found]))
+      : await read(prefix);
+    for (const candidate of candidates || request.candidates.values()) Object.assign(candidate, stored.get(`${prefix}${candidate.id}`));
   }
 
   /** True once every email on the list has an outcome that cannot change. */
@@ -471,11 +484,7 @@ export class ImportRequests {
   async readListSettled(request) {
     const open = request.list.candidateHandles.map(handle => request.candidates.get(handle)).filter(candidate => !this.isSettled(candidate));
     if (open.length > MAX_OPEN_TO_READ_AGAIN) return false;
-    await Promise.all(open.map(async candidate => {
-      const suffix = `import#${request.id}#c#${candidate.id}`;
-      const stored = (await this.rows.readRequest(this.connectionId, request.childId, suffix)).get(suffix);
-      if (stored) Object.assign(candidate, stored);
-    }));
+    await this.readAgain(request, open);
     return this.isListSettled(request);
   }
 }
