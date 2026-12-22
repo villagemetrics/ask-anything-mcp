@@ -22,7 +22,7 @@
     "ask-anything-mcp": "./src/index.js"
   },
   "scripts": {
-    "test": "mocha test/**/*.test.js --timeout 30000 --require ./test/setup.cjs",
+    "test": "mocha 'test/**/*.test.js' --timeout 30000 --require ./test/setup.cjs",
     "test:hosted": "mocha 'hosted/test/*.test.js' --timeout 30000",
     "test:hosted-live": "mocha 'hosted/test/live/*LiveApi.js' --timeout 180000 --exit"
   },

@@ -26,14 +26,13 @@ import { createSelectionStore, IDLE_SECONDS } from '../../src/selectionStore.js'
 import { MAX_MESSAGE_BYTES } from '../../src/config.js';
 import { TIMEOUT_MESSAGE, TOO_LARGE_MESSAGE } from '../../src/toolServer.js';
 import { albEvent, rpc, header, ToolError } from '../claudeStandIn.js';
+import { DEVICE_INSTRUCTION } from '../deviceInstruction.js';
 import { hostedLive, TABLE } from './hostedLiveHarness.js';
 
 const ENDED = 'This VillageMetrics connection has ended. Choose Connect again in Claude.';
 const NO_CHILD = 'No child selected. Please use the "select_child" tool first.';
 const PACKAGE_TOOLS = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }).getToolDefinitions();
 const ERAS = [['legacy', 'the earlier protocol'], ['auto', 'the 2026-07-28 protocol']];
-// Anything that would send a parent to their own computer to fix the connection.
-const DEVICE_INSTRUCTION = /\b(install|reinstall|npx|npm|restart|upgrade|new version|update available|VM_MCP_TOKEN|MCP token|config(uration)? file|reconfigur\w*|update (the|your|to))\b/i;
 
 describe('Hosted tools against the real API', function () {
   this.timeout(180000);

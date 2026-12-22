@@ -8,6 +8,7 @@
 //
 // This proves the package gives the assistant the rule. Whether a model follows it is a
 // separate question these tests do not answer.
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
@@ -16,6 +17,7 @@ import { MemoryImportRows } from './memoryImportRows.js';
 import { EMAIL_IMPORT_TOOL_NAMES } from '../../src/emailImport/index.js';
 import { refusalMessage } from '../../src/emailImport/importApi.js';
 import { resolveApprovalTimeZone } from '../../src/emailImport/searchPeriod.js';
+import { DEVICE_INSTRUCTION } from '../../hosted/test/deviceInstruction.js';
 
 const TOKEN_OPTIONS = { tokenType: 'delegated', delegatedToken: 'vmc_dt_synthetic', apiBaseUrl: 'https://api.example.test' };
 
@@ -144,6 +146,17 @@ describe('Email import workflow rules', function () {
     expect(descriptions.check_email_imports).to.include('A "new" result may name a supersededRef: the number of a forwarded copy you checked earlier.');
     expect(rules).to.include('You cannot edit or delete journal entries, change anyone\'s access, or turn on "Let Claude make changes". If asked, say that this is done in the VillageMetrics app, under AI Tool Access.');
     expect(rules).to.not.include('Let AI tools make changes');
+  });
+
+  // Every message an import can give, reached by a test or not, is written in these files.
+  it('AC-TOOLS-02: has no message, note or reason that would send the parent to install, update or configure anything', function () {
+    const directory = new URL('../../src/emailImport/', import.meta.url);
+    const files = readdirSync(directory, { recursive: true }).filter(file => file.endsWith('.js'));
+    expect(files).to.include.members(['importApi.js', 'importRequests.js', 'searchPeriod.js', 'tools/checkEmailImports.js', 'tools/addEmailJournalEntries.js']);
+    for (const file of files) {
+      const code = readFileSync(new URL(file, directory), 'utf8').replace(/\/\*[^]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+      expect(code, file).to.not.match(DEVICE_INSTRUCTION);
+    }
   });
 
   // AC-TOOLS-02: the hosted tools need nothing on the parent's device, so no rule, tool

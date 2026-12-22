@@ -70,7 +70,7 @@ For detailed technical information, see [docs/design.md](docs/design.md).
 
 ### Environment Setup
 
-Create `.env.secrets.local` (gitignored) for `test-library-mode.js` and the scripts. The tests need no credential.
+Create `.env.secrets.local` (gitignored) for `test-library-mode.js` and the scripts. `npm test` needs no credential.
 
 ```bash
 # .env.secrets.local
@@ -81,8 +81,10 @@ VM_AUTH_TOKEN=your_user_auth_token_here    # A parent's app sign-in token, for d
 
 ```bash
 npm test              # The tools and the package, with no credential
-npm run test:hosted   # The hosted function's HTTP boundary (first: npm ci --prefix hosted)
+npm ci --prefix hosted && AWS_PROFILE=vmdev npm run test:hosted   # The hosted function, over a stand-in API
 ```
+
+`npm run test:hosted` keeps selections and imports in the development `assistant_tool_state` table and removes them when it ends.
 
 Mocha does not start under Node 26; use Node 20 or 22, as CI does.
 
