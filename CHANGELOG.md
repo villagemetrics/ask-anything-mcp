@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-22
+
+### Removed
+- `search_journal_entries` no longer takes `mode`, `startDate`, `endDate` or `continuationToken`, and `limit` is at most 50. Search by query, with `limit` and `offset`, is unchanged.
+- What only our earlier automated insights used: the `allowedTools` and `boundedSearchExecution` options, the per-call context argument of `executeTool()` and `executeTools()`, and the exports `withRemoteCall` and the bounded search envelope helpers.
+
 ## [2.0.0] - 2026-12-22
 
 ### Changed

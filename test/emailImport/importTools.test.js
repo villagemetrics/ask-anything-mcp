@@ -77,8 +77,8 @@ describe('Email import tools', function () {
   let onWait;
 
   // One registry as the hosted function builds it for one request's approval, with the import tools registered.
-  async function registryFor(sessionStore, approval, allowedTools) {
-    const built = new ToolRegistry(sessionStore, TOKEN_OPTIONS, allowedTools ? { allowedTools } : {});
+  async function registryFor(sessionStore, approval) {
+    const built = new ToolRegistry(sessionStore, TOKEN_OPTIONS);
     await built.registerEmailImportTools({
       rows,
       grant: approval,
@@ -90,14 +90,14 @@ describe('Email import tools', function () {
     return built;
   }
 
-  async function build({ allowedTools, timeZone = ZONE, grant: grantChanges = {} } = {}) {
+  async function build({ timeZone = ZONE, grant: grantChanges = {} } = {}) {
     rows = new MemoryImportRows();
     grant = { connectionId: CONNECTION_ID, allowChanges: true, permissionVersion: 'pv-1', timeZone, ...grantChanges };
     sessions = new ApprovalSessions(rows, CONNECTION_ID);
     clock = new Date(REQUEST_TIME).getTime();
     waits = [];
     onWait = null;
-    registry = await registryFor(sessions, grant, allowedTools);
+    registry = await registryFor(sessions, grant);
     session = sessions.getSession(sessions.createSession('u-lindsey'));
     fake = new FakeImportApi({ childId: CHILD_ID, parentsAndGuardians: PARENTS });
     if (registry.toolInstances.emailImport.length) fake.install(registry.toolInstances.emailImport[0].context.apiClient);
@@ -165,17 +165,6 @@ describe('Email import tools', function () {
         expect(surface).to.include('list_children');
         expect(surface.filter(name => EMAIL_IMPORT_TOOL_NAMES.includes(name))).to.deep.equal([]);
       }
-    });
-
-    it('honors a closed tool list at discovery and at execution', async function () {
-      await build({ allowedTools: ['list_children', 'begin_email_import'] });
-      const names = registry.getToolDefinitions().map(tool => tool.name);
-      expect(names).to.have.members(['list_children', 'begin_email_import']);
-      const refused = await rejection(call('check_email_imports', { requestHandle: 'x', items: [report()] }));
-      expect(refused.code).to.equal('TOOL_NOT_ALLOWED');
-      // Reaching a listed-out tool's instance directly is refused the same way.
-      const checkTool = registry.toolInstances.emailImport.find(tool => tool.constructor.definition.name === 'check_email_imports');
-      expect((await rejection(checkTool.execute({}, session))).code).to.equal('TOOL_NOT_ALLOWED');
     });
 
     it('returns the versioned rules from the one rules file', async function () {

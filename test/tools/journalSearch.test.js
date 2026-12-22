@@ -21,7 +21,17 @@ describe('Journal Search Tool', function() {
     expect(JSON.stringify(answer)).to.include('7');
   });
 
-  
+  it('offers only a query and offset pages, and refuses more than 50 results', async function() {
+    expect(Object.keys(SearchJournalsTool.definition.inputSchema.properties)).to.deep.equal(['query', 'limit', 'offset']);
+    const sessions = new SessionManager();
+    const sessionId = sessions.createSession('synthetic-user');
+    sessions.setSelectedChild(sessionId, 'synthetic-child', 'Synthetic');
+    const tool = new SearchJournalsTool(sessions, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
+    tool.apiClient.client.defaults.adapter = async () => { throw new Error('must not be sent'); };
+    const refused = await tool.execute({ query: 'visual timer', limit: 51 }, sessions.getSession(sessionId)).catch(error => error);
+    expect(refused.message).to.include('INVALID_SEARCH_LIMIT');
+  });
+
   // Unit tests for transformer
   describe('Journal Search Results Transformer', function() {
     it('should include daysAgo field in transformed results', function() {

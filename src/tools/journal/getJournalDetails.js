@@ -1,4 +1,3 @@
-import { normalizeAllowedTools, assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { VMApiClient } from '../../clients/vmApiClient.js';
 
@@ -6,7 +5,6 @@ const logger = createLogger('GetJournalDetailsTool');
 
 export class GetJournalDetailsTool {
   constructor(sessionManager, apiOptions = {}) {
-    this.allowedTools = normalizeAllowedTools(apiOptions.allowedTools);
     this.sessionManager = sessionManager;
     this.apiClient = new VMApiClient(apiOptions);
   }
@@ -29,7 +27,6 @@ export class GetJournalDetailsTool {
   }
 
   async execute(args, session) {
-    assertToolAllowed(this.allowedTools, this.constructor.definition.name);
     const { journalEntryId } = args;
     
     // Ensure child is selected (stateful - childId comes from session)

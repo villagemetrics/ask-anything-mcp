@@ -1,4 +1,3 @@
-import { normalizeAllowedTools, assertToolAllowed } from '../lib/toolAccess.js';
 import { createLogger } from '../utils/logger.js';
 // Session management tools
 import { ListChildrenTool } from './session/listChildren.js';
@@ -34,12 +33,7 @@ export class ToolRegistry {
     this.apiOptions = apiOptions; // Token configuration for VMApiClient
     this.mcpOptions = mcpOptions; // MCP configuration (preSelectedChildId, allowChildSwitching, etc.)
     
-    this.allowedTools = normalizeAllowedTools(mcpOptions.allowedTools);
-    // Bounded proactive search is a host decision made at construction, alongside
-    // the closed tool list — never a model-supplied tool argument.
-    this.apiOptions = { ...apiOptions, allowedTools: this.allowedTools, boundedSearchExecution: mcpOptions.boundedSearchExecution === true };
     const create = (ToolClass, ...args) => {
-      if (this.allowedTools !== undefined && !this.allowedTools.includes(ToolClass.definition.name)) return undefined;
       if (ToolClass === SelectChildTool && mcpOptions.allowChildSwitching === false) return undefined;
       return new ToolClass(...args);
     };
@@ -74,7 +68,7 @@ export class ToolRegistry {
   /**
    * Add the email import tools (src/emailImport/index.js). Only the hosted function does this,
    * for one request's approval: the library and the schema-only modes keep
-   * their tool set unchanged and never load the import module. A closed tool list still applies.
+   * their tool set unchanged and never load the import module.
    *
    *   registry.addEmailImportTools(createEmailImportTools(sessions, registry.apiOptions, { rows, grant }));
    *   await registry.registerEmailImportTools({ rows, grant });      // the same, loading the module on demand
@@ -83,7 +77,6 @@ export class ToolRegistry {
     this.toolInstances.emailImport = tools;
     for (const instance of tools) {
       const { name } = instance.constructor.definition;
-      if (this.allowedTools !== undefined && !this.allowedTools.includes(name)) continue;
       this.privateArgumentTools.add(name);
       this.registerToolClass(instance.constructor, instance);
     }
@@ -164,7 +157,6 @@ export class ToolRegistry {
    *   the host cancels it, and `receivedAt`, the epoch milliseconds at which it arrived
    */
   async executeTool(name, args, sessionId, call) {
-    assertToolAllowed(this.allowedTools, name);
     const tool = this.tools.get(name);
     if (!tool) {
       throw new Error(`Tool not found: ${name}`);

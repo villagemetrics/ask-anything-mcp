@@ -183,7 +183,6 @@ export function transformJournalSearchResults(rawResults, childName, { readerTim
       const result = {
         journalEntryId: document.journalEntryId,
         date: document.date,
-        ...(document.observedDate ? { observedDate: document.observedDate } : {}),
         daysAgo: calculateDaysAgo(document.date, { timeZone: readerTimeZone, now }),
         authorName: document.userName || 'Unknown',
         // Use the most relevant summary available
@@ -242,15 +241,10 @@ export function transformJournalSearchResults(rawResults, childName, { readerTim
       totalResults: rawResults.pagination?.total || transformedResults.length,
       results: transformedResults,
       pagination: rawResults.pagination,
-      ...(rawResults.providerUsage ? { providerUsage: rawResults.providerUsage, usageIncomplete: rawResults.usageIncomplete === true } : {}),
-      ...(rawResults.stageUsage ? { stageUsage: rawResults.stageUsage } : {}),
-      ...(rawResults.embeddingUsage ? { embeddingUsage: rawResults.embeddingUsage } : {}),
-      ...(rawResults.searchExecutionId ? { searchExecutionId: rawResults.searchExecutionId, requestedFilter: rawResults.requestedFilter, effectiveFilter: rawResults.effectiveFilter, appliedFilter: rawResults.appliedFilter, retrieval: rawResults.retrieval, completed: rawResults.completed } : {}),
       message: `Found ${transformedResults.length} relevant entries. Use journal entry IDs for full details. Scoring fields help you decide which entries to retrieve: detailLevel (always present: Brief/Moderate/High), momentSignificance (≥0.55: Minor/Notable/Major key moment), crisisLevel (≥0.55: Elevated/High intensity/Crisis situation), effectiveStrategies (≥0.55: Helpful/Good/Highly effective strategies).`
     };
 
   } catch (error) {
-    if (rawResults.searchExecutionId) throw new Error('STRICT_SEARCH_TRANSFORMATION_FAILED');
     logger.error('Failed to transform journal search results', { error: error.message });
     return {
       childName,
