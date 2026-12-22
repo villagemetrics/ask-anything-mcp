@@ -53,7 +53,7 @@ export function isNamedTimeZone(timeZone) {
 export function resolveApprovalTimeZone(timeZone) {
   if (!isNamedTimeZone(timeZone)) {
     throw new PeriodError('VillageMetrics does not know which time zone you are in, so it cannot place emails on the right day. ' +
-      'Check the device\'s time zone, then turn "Let Claude make changes" off and on again in AI Tool Access on the phone, and ask again.');
+      'Turn "Let Claude make changes" off and on again in AI Tool Access in the VillageMetrics app, then ask again.');
   }
   return timeZone;
 }

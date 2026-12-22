@@ -61,7 +61,7 @@ Four tools let a parent's AI assistant add emails about their child to the journ
 
 - They are offered only by the hosted function (`hosted/`), to a parent or guardian who has approved Claude, and only work once that parent has turned on **Let Claude make changes** for it. Library mode, schema-only mode and the system credential never list them. An import in progress is kept in the `assistant_tool_state` table (`src/emailImport/importRequests.js`), as fingerprints, digests and outcome codes only.
 - The rules the assistant follows are one versioned text file, `src/emailImport/workflowRules.txt`. Each tool's description is a section of it, and `begin_email_import` returns the rest. Raise its `Version:` line whenever a rule changes.
-- The search period and each forwarded report's time are read in the time zone the parent's device reported when the permission was turned on, kept with the approval. With no valid zone there, `begin_email_import` refuses and tells the parent to check the device's time zone and turn the permission off and on again.
+- The search period and each forwarded report's time are read in the time zone the parent's device reported when the permission was turned on, kept with the approval. With no valid zone there, `begin_email_import` refuses and tells the parent to turn the permission off and on again in the app, which records the zone. It asks for nothing to be changed on the device.
 - Tool arguments for these four tools carry email content and are not logged at any level.
 
 For detailed technical information, see [docs/design.md](docs/design.md).

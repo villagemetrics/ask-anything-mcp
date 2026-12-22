@@ -10,13 +10,15 @@
  *   //   -> { outcome: 'unanswered', reason }               no usable answer inside the budget
  *   //   -> { outcome: 'ended', stop, code }                401, 403: the whole request is over
  *   await api.add(childId, { attemptId, permissionVersion, ... }, budget);
+ *   await api.add(childId, addition, budget, { unconfirmed: { saved: 'unknown' } });   // an earlier call got no answer for this attempt
  *   //   -> { outcome: 'added', journalEntryId, date, analysis, replay }
  *   //   -> { outcome: 'omit' }
  *   //   -> { outcome: 'failed', reason, retryable }        not saved
  *   //   -> { outcome: 'uncertain', saved, reason }         may be saved: retry with the same attempt
  *   //   -> { outcome: 'ended', stop, code, unconfirmed? }   401, 403 or a stale permission version;
  *   //                                                      unconfirmed: { saved } when an earlier request of
- *   //                                                      this attempt got no answer and may have saved it
+ *   //                                                      this attempt, in this call or one before it, got
+ *   //                                                      no answer and may have saved it
  *   // `stop` on a failed or uncertain result ('saturated', 'deadline', 'cancelled') tells the
  *   // caller to send nothing more in this tool call.
  *
@@ -170,12 +172,18 @@ export class EmailImportApi {
 
   // ---------------------------------------------------------------- add
 
-  async add(childId, addition, budget) {
+  /**
+   * @param {Object} [earlier]
+   * @param {Object} [earlier.unconfirmed] - `{ saved }` when an earlier call sent this attempt
+   *   and could not confirm it. A refusal that says nothing about that attempt (busy, saturated,
+   *   unavailable, or the end of the request) then leaves the email uncertain, never "not saved".
+   */
+  async add(childId, addition, budget, { unconfirmed } = {}) {
     let transientRetries = 0;
     let busyRetries = 0;
     // An earlier request of this attempt may have saved the email without its answer arriving.
-    let sawUncertain = false;
-    let sawSaved = false;
+    let sawUncertain = !!unconfirmed;
+    let sawSaved = unconfirmed?.saved === true;
     const counts = () => ({ retries: transientRetries, busyRetries });
     const unsettled = (reason, stop) => this.logged('add', sawUncertain
       ? { outcome: 'uncertain', saved: sawSaved ? true : 'unknown', reason: sawSaved ? REASONS.savedAwaitingProcessing : REASONS.noAnswer, ...(stop ? { stop } : {}), ...counts() }

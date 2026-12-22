@@ -6,21 +6,53 @@
  *
  *   const request = await liveRequest(context, session, () => context.requests.resolve(handle, session));
  *   request.childLabel      // the child's current name, read for this call and never stored
+ *
+ * A permission that is off, or is not the one the request began under, throws
+ * PermissionStopped. A changed permission ends the request, and the error carries what was
+ * resolved. With the permission off the request is not read at all, unless the caller asks
+ * to report what it holds (add_email_journal_entries does):
+ *
+ *   await liveRequest(context, session, resolve, { reportWhenOff: true });   // error.resolved, when it could be read
  */
 
 import { refusalMessage } from './importApi.js';
 import { ImportBusyError, ImportStateError, sha256 } from './importRequests.js';
 
-export async function liveRequest(context, session, resolve) {
-  if (context.grant.allowChanges !== true) throw new ImportStateError(refusalMessage('refused', 'MCP_CHANGES_DISABLED'));
-  const resolved = await resolve();
-  const request = resolved.request || resolved;
-  if (request.permissionVersion !== context.grant.permissionVersion) {
-    await context.requests.end(request);
-    throw new ImportStateError(refusalMessage('stale'));
+/** The parent's permission no longer lets this import go on. `resolved` is the request (and its list) when it could still be read. */
+export class PermissionStopped extends ImportStateError {
+  constructor(message, resolved) {
+    super(message);
+    this.resolved = resolved;
   }
+}
+
+function labelled(session, resolved) {
+  const request = resolved.request || resolved;
   const child = session.childrenCache?.find(candidate => candidate.childId === request.childId);
   request.childLabel = child?.preferredName || child?.fullName || 'this child';
+  return request;
+}
+
+export async function liveRequest(context, session, resolve, { reportWhenOff = false } = {}) {
+  if (context.grant.allowChanges !== true) {
+    let resolved;
+    if (reportWhenOff) {
+      try {
+        resolved = await resolve();
+        labelled(session, resolved);
+      } catch (error) {
+        // A request that is no longer live has nothing to report: the refusal stands alone.
+        if (!(error instanceof ImportStateError) || error instanceof ImportBusyError) throw error;
+      }
+    }
+    throw new PermissionStopped(refusalMessage('refused', 'MCP_CHANGES_DISABLED'), resolved);
+  }
+  const resolved = await resolve();
+  const request = labelled(session, resolved);
+  if (request.permissionVersion !== context.grant.permissionVersion) {
+    await context.requests.end(request);
+    throw new PermissionStopped(refusalMessage('stale'), resolved);
+  }
   return resolved;
 }
 

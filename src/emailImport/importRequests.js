@@ -306,7 +306,8 @@ export class ImportRequests {
       } });
       refRow(candidate.ref).candidateId = candidate.id;
     }
-    for (const earlier of superseded) ops.push({ suffix: `#c#${earlier.id}`, set: { superseded: true }, where: { schemaVersion: SCHEMA_VERSION } });
+    // Two emails of one call can replace the same held candidate. One write changes a row once.
+    for (const earlier of new Set(superseded)) ops.push({ suffix: `#c#${earlier.id}`, set: { superseded: true }, where: { schemaVersion: SCHEMA_VERSION } });
     for (const ref of unchecked) refRow(ref).uncheckedCount += 1;
     for (const [ref, row] of refRows) ops.push({ suffix: `#ref#${ref}`, put: row });
     if (ops.length === 0) return;
@@ -399,8 +400,40 @@ export class ImportRequests {
     return { attemptId: candidate.attemptId, digest: candidate.submissionDigest };
   }
 
+  /**
+   * Before an email is sent again after a refusal that saved nothing: mark it as in flight, so
+   * a call that dies from here leaves it unconfirmed, not "not saved". Resolves true when
+   * another call moved the email on first; the candidate then holds what is stored.
+   */
+  async markSentAgain(request, candidate) {
+    if (candidate.status !== 'retry') return false;
+    const refused = await this.write(request, null, [{ suffix: `#c#${candidate.id}`,
+      set: { status: 'sending' }, where: { attemptId: candidate.attemptId, status: 'retry' } }]);
+    if (refused === -1) {
+      candidate.status = 'sending';
+      return false;
+    }
+    const suffix = `import#${request.id}#c#${candidate.id}`;
+    const stored = (await this.rows.readRequest(this.connectionId, request.childId, suffix)).get(suffix);
+    if (stored) Object.assign(candidate, stored);
+    return true;
+  }
+
   isSettled(candidate) {
     return SETTLED.has(candidate.status);
+  }
+
+  /**
+   * What is known of an email whose save was never confirmed: `{ saved }` for an answer that
+   * never came (true when the API said it was saved, 'unknown' otherwise) or an attempt frozen
+   * with no outcome recorded, since the call that froze it may have died after sending. Null
+   * for an email that was never sent, was answered, or whose last request was refused before
+   * any write (markSentAgain marks it as sending before it is sent again).
+   */
+  unconfirmed(candidate) {
+    if (candidate.status === 'uncertain') return { saved: candidate.saved };
+    if (candidate.status === 'sending') return { saved: 'unknown' };
+    return null;
   }
 
   /**

@@ -2,7 +2,7 @@ import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { refusalMessage, UNCONFIRMED_AT_END } from '../importApi.js';
 import { ImportBusyError, ImportStateError, sha256 } from '../importRequests.js';
-import { liveRequest, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
+import { liveRequest, PermissionStopped, startingOverWhenBusy, valuesDigestOf } from '../liveRequest.js';
 import { PeriodError, resolveArrivalInstant } from '../searchPeriod.js';
 import { loadWorkflowRules } from '../workflowRules.js';
 
@@ -21,6 +21,8 @@ const NOT_ATTEMPTED_REASONS = Object.freeze({
 
 const UNCONFIRMED_UNSENT = 'An earlier call did not confirm whether this email was saved, and this call ended before it could be sent again. ' +
   'Send it again with the same list handle: an email already saved is never added twice.';
+const UNCONFIRMED_REFUSED = 'It was not sent again. An earlier call did not confirm whether this email was saved, so it may be in the journal. ' +
+  'Send it again exactly as it was first sent, with the same list handle: an email already saved is never added twice.';
 
 /** Why one item was not sent. The message names no email content. */
 class ItemRefusal extends Error {}
@@ -86,7 +88,16 @@ export class AddEmailJournalEntriesTool {
   async run(args, session, call) {
     const { context } = this;
     const { listHandle, decision, items } = args || {};
-    const { request, list } = await liveRequest(context, session, () => context.requests.resolveList(listHandle, session));
+    let live;
+    try {
+      live = await liveRequest(context, session, () => context.requests.resolveList(listHandle, session), { reportWhenOff: true });
+    } catch (error) {
+      // The parent turned the permission off, or off and on, since this import's last call.
+      // Nothing is sent, and the answer still says what the request holds.
+      if (error instanceof PermissionStopped && error.resolved) return this.stoppedBeforeSending(error.resolved, items, error.message);
+      throw error;
+    }
+    const { request, list } = live;
     this.requireDecision(list, decision);
     this.requireListOrder(list, items);
     // One decision per list, fixed before the first email is sent.
@@ -98,18 +109,10 @@ export class AddEmailJournalEntriesTool {
     let endedMessage;
     for (const item of items) {
       const candidate = request.candidates.get(item.candidateHandle);
-      const reported = () => ({ candidateHandle: candidate.handle, ...this.storedResult(candidate), alreadyReported: true });
-      // What an earlier call left unconfirmed: an answer that never came, or an attempt frozen
-      // with no outcome recorded (that call may have died after sending). Either may be saved.
-      const unconfirmedBefore = candidate.status === 'uncertain' ? { saved: candidate.saved }
-        : candidate.status === 'sending' ? { saved: 'unknown' } : null;
-      // Not sent in this call. An email an earlier call could not confirm stays uncertain.
-      const unsent = () => (unconfirmedBefore
-        ? { candidateHandle: candidate.handle, outcome: 'uncertain', saved: unconfirmedBefore.saved, reason: stop === 'ended' ? UNCONFIRMED_AT_END : UNCONFIRMED_UNSENT }
-        : { candidateHandle: candidate.handle, outcome: 'not_attempted', reason: NOT_ATTEMPTED_REASONS[stop] });
+      // What an earlier call left unconfirmed, read before this call touches the email.
+      let unconfirmedBefore = context.requests.unconfirmed(candidate);
       if (stop) {
-        // Nothing more is sent, but an email answered in an earlier call keeps that answer.
-        results.push(context.requests.isSettled(candidate) ? reported() : unsent());
+        results.push(this.notSent(candidate, stop, unconfirmedBefore));
         continue;
       }
       let addition;
@@ -120,26 +123,48 @@ export class AddEmailJournalEntriesTool {
           // The request ended before this email's attempt was fixed, so it was never sent.
           stop = 'ended';
           endedMessage = error.message;
-          results.push(unsent());
+          results.push(this.notSent(candidate, stop, unconfirmedBefore));
           continue;
         }
         if (!(error instanceof ItemRefusal)) throw error;
-        results.push({ candidateHandle: candidate.handle, outcome: 'failed', reason: error.message, retryable: false });
+        // Refusing what was sent now says nothing about what an earlier call sent: an answer
+        // already stored stands, and an email never confirmed may be saved.
+        if (context.requests.isSettled(candidate)) results.push(this.reported(candidate));
+        else results.push(unconfirmedBefore
+          ? { candidateHandle: candidate.handle, outcome: 'uncertain', saved: unconfirmedBefore.saved, reason: `${error.message} ${UNCONFIRMED_REFUSED}` }
+          : { candidateHandle: candidate.handle, outcome: 'failed', reason: error.message, retryable: false });
         continue;
       }
       if (context.requests.isSettled(candidate)) {
         // Already answered in an earlier call: the same outcome, reported once.
-        results.push(reported());
+        results.push(this.reported(candidate));
         continue;
       }
       // Before each addition: not cancelled, ten seconds left and, on the earlier protocol, the call still running.
       if (!(await budget.confirm())) {
         stop = budget.stopReason();
-        results.push(unsent());
+        results.push(this.notSent(candidate, stop, unconfirmedBefore));
+        continue;
+      }
+      // An email refused earlier with nothing saved is in flight again from here.
+      try {
+        if (await context.requests.markSentAgain(request, candidate)) {
+          // Another call moved it on first: its stored answer stands, or its attempt is the one unconfirmed.
+          if (context.requests.isSettled(candidate)) {
+            results.push(this.reported(candidate));
+            continue;
+          }
+          unconfirmedBefore = context.requests.unconfirmed(candidate);
+        }
+      } catch (error) {
+        if (!endedMeanwhile(error)) throw error;
+        stop = 'ended';
+        endedMessage = error.message;
+        results.push(this.notSent(candidate, stop, unconfirmedBefore));
         continue;
       }
 
-      const answer = await context.api.add(request.childId, addition, budget);
+      const answer = await context.api.add(request.childId, addition, budget, { unconfirmed: unconfirmedBefore });
       if (answer.outcome === 'ended') {
         // Authority was lost or the permission changed: nothing more is sent for this request.
         await context.requests.end(request);
@@ -147,9 +172,8 @@ export class AddEmailJournalEntriesTool {
         stop = 'ended';
         // An earlier request for this email, in this call or a previous one, may have saved it
         // without its answer arriving. The refusal does not settle that, so it stays uncertain.
-        const unconfirmed = answer.unconfirmed || unconfirmedBefore;
-        results.push(unconfirmed
-          ? { candidateHandle: candidate.handle, outcome: 'uncertain', saved: unconfirmed.saved, reason: UNCONFIRMED_AT_END }
+        results.push(answer.unconfirmed
+          ? { candidateHandle: candidate.handle, outcome: 'uncertain', saved: answer.unconfirmed.saved, reason: UNCONFIRMED_AT_END }
           : { candidateHandle: candidate.handle, outcome: 'failed', reason: endedMessage, retryable: false });
         continue;
       }
@@ -167,24 +191,90 @@ export class AddEmailJournalEntriesTool {
         results.push({ candidateHandle: candidate.handle, ...result });
         continue;
       }
-      results.push(first ? { candidateHandle: candidate.handle, ...result } : reported());
+      results.push(first ? { candidateHandle: candidate.handle, ...result } : this.reported(candidate));
       if (answer.stop) stop = answer.stop;
     }
 
-    const count = outcome => results.filter(result => result.outcome === outcome && !result.alreadyReported).length;
-    const summary = { added: count('added'), failed: count('failed'), uncertain: count('uncertain'), notAttempted: count('not_attempted') };
     const complete = !endedMessage && await context.requests.readListSettled(request);
     // The request, and with it a skip-once instruction, ends when its list is done.
     if (complete) await context.requests.end(request);
-    logger.info({ event: 'email_import.added', ...summary, omitted: count('omit'), stop, complete }, 'Email import additions finished');
+    return this.answer(request, list, results, { stop, complete, endedMessage });
+  }
 
+  /**
+   * The answer of a call that sent nothing because the permission had changed before it
+   * arrived: each item it carried, as far as the request knows it, and the rest of the list.
+   */
+  stoppedBeforeSending({ request, list }, items, message) {
+    const onList = new Set(list.candidateHandles);
+    const results = [];
+    for (const item of Array.isArray(items) ? items : []) {
+      const handle = item?.candidateHandle;
+      if (!onList.delete(handle)) continue;
+      const candidate = request.candidates.get(handle);
+      results.push(this.notSent(candidate, 'ended', this.context.requests.unconfirmed(candidate)));
+    }
+    return this.answer(request, list, results, { stop: 'ended', complete: false, endedMessage: message });
+  }
+
+  answer(request, list, results, { stop, complete, endedMessage }) {
+    const count = outcome => results.filter(result => result.outcome === outcome && !result.alreadyReported).length;
+    const summary = { added: count('added'), failed: count('failed'), uncertain: count('uncertain'), notAttempted: count('not_attempted') };
+    const earlier = endedMessage ? this.earlierOutcomes(request, list, results) : {};
+    const earlierCount = Object.values(earlier).reduce((total, emails) => total + emails.length, 0);
+    logger.info({ event: 'email_import.added', ...summary, omitted: count('omit'), earlier: earlierCount, stop, complete }, 'Email import additions finished');
     return {
       child: request.childLabel,
       results,
       ...summary,
       complete,
-      ...(endedMessage ? { ended: true, message: endedMessage } : {})
+      ...(endedMessage ? { ended: true, message: endedMessage } : {}),
+      ...(earlierCount ? { earlierOutcomes: earlier } : {})
     };
+  }
+
+  /** An email answered in an earlier call: the same outcome, in no total of this call. */
+  reported(candidate) {
+    return { candidateHandle: candidate.handle, ...this.storedResult(candidate), alreadyReported: true };
+  }
+
+  /**
+   * An item this call did not send. One answered in an earlier call keeps that answer, and one
+   * an earlier call could not confirm stays uncertain: it may be saved. Once the import has
+   * ended, an earlier refusal that could have been tried again is its answer too.
+   */
+  notSent(candidate, stop, unconfirmedBefore) {
+    if (this.context.requests.isSettled(candidate) || (stop === 'ended' && candidate.status === 'retry')) return this.reported(candidate);
+    if (unconfirmedBefore) {
+      return { candidateHandle: candidate.handle, outcome: 'uncertain', saved: unconfirmedBefore.saved, reason: stop === 'ended' ? UNCONFIRMED_AT_END : UNCONFIRMED_UNSENT };
+    }
+    return { candidateHandle: candidate.handle, outcome: 'not_attempted', reason: NOT_ATTEMPTED_REASONS[stop] };
+  }
+
+  /**
+   * What an ended import holds for the emails of its list that this call did not carry, by
+   * outcome: each one an earlier call stored, and each email whose save was never confirmed.
+   * Nothing more can be asked of an ended request, so this is the last word on them. Kept to
+   * handles and codes, so that a whole list of 2,000 stays near the size of its review.
+   *
+   *   { added: [handle], failed: [{ candidateHandle, code }], uncertain: [{ candidateHandle, saved }], omit: [handle] }
+   */
+  earlierOutcomes(request, list, results) {
+    const { requests } = this.context;
+    const carried = new Set(results.map(result => result.candidateHandle));
+    const earlier = { added: [], failed: [], uncertain: [], omit: [] };
+    for (const handle of list.candidateHandles) {
+      if (carried.has(handle)) continue;
+      const candidate = request.candidates.get(handle);
+      const unconfirmed = requests.unconfirmed(candidate);
+      if (unconfirmed) earlier.uncertain.push({ candidateHandle: handle, saved: unconfirmed.saved });
+      else if (candidate.status === 'added' || candidate.status === 'omit') earlier[candidate.status].push(handle);
+      // Refused for good, or refused in a way that could have been tried again: not saved either way.
+      else if (candidate.status === 'failed' || candidate.status === 'retry') {
+        earlier.failed.push({ candidateHandle: handle, ...(candidate.outcomeCode ? { code: candidate.outcomeCode } : {}) });
+      }
+    }
+    return Object.fromEntries(Object.entries(earlier).filter(([, emails]) => emails.length));
   }
 
   requireDecision(list, decision) {

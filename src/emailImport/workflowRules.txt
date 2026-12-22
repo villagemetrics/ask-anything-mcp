@@ -1,5 +1,5 @@
 VillageMetrics email import: workflow rules
-Version: 2
+Version: 3
 
 This file is the single source of the import rules. Each "=== name ===" section below is the
 description of the tool of that name. The "=== rules ===" section is returned in full by
@@ -75,6 +75,7 @@ VillageMetrics checks every addition itself, whatever the parent approved. Each 
 - uncertain: no confirmation arrived. Send the same item again unchanged, with the same list handle; an email already saved is never added twice.
 - not_attempted: not sent this time. Send it in another call with the same list handle.
 An item marked alreadyReported was answered in an earlier call and is in no total of this one. If you received that call's answer, do not report or count it again. If that answer never reached you (the call was cancelled, timed out or lost), this is its outcome: report and count it now.
+If the result says ended, the import is over and nothing more can be sent under this list, not_attempted items included: tell the parent which emails were not sent, and that a new import can add them. It may carry earlierOutcomes: the handles of the list's other emails, grouped by what earlier calls left for them (added, failed meaning not saved, uncertain, omit). Report and count each added, failed or uncertain one you have not already reported; an omitted one is still never mentioned or counted. Tell the parent that an uncertain one may be in the journal (it is, when saved is true), and that a new import will not add it twice.
 Never change an item after you first sent it. If a call is refused as too large, send the same items in smaller calls, in the same order.
 
 Afterwards tell the parent how many emails were added, and name each one that failed or is still uncertain with what they can do. If the result carries a message, pass it on.

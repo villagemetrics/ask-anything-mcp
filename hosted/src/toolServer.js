@@ -38,7 +38,10 @@ export function createToolServer({ config, selectionStore, importRows, httpsAgen
     delegatedToken: grant.apiToken,
     apiBaseUrl: config.apiBaseUrl,
     httpsAgent,
-    call: { signal: deadline.signal, deadlineEpochMs }
+    call: { signal: deadline.signal, deadlineEpochMs },
+    // This function's clock is UTC. A day count is taken from the parent's date, in the zone
+    // their device reported with the approval; with none stored it is left out, never guessed.
+    readerTimeZone: grant.timeZone ?? null
   };
   const sessions = new HostedSessionManager({ connectionId: grant.connectionId, selectionStore, apiClient: new VMApiClient(apiOptions) });
   const sessionId = sessions.open();

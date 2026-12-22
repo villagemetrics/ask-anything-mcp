@@ -78,6 +78,45 @@ describe('Journal Search Tool', function() {
       expect(result.results[0]).to.have.property('relevanceScore');
     });
 
+    // AC-TOOLS-01: the hosted function's clock is UTC, so a day is counted from the parent's own date.
+    it('counts daysAgo from today\'s date in the reader\'s time zone, and leaves it out when the zone is not known', function() {
+      const entries = dates => ({ results: dates.map((date, index) => ({ document: { journalEntryId: `entry-${index}`, date } })) });
+      const daysAgo = (dates, options) => transformJournalSearchResults(entries(dates), 'Test Child', options).results.map(result => result.daysAgo);
+      // 8:30 in the evening of December 20 in New York is already December 21 in UTC.
+      const evening = new Date('2026-12-21T01:30:00Z');
+      const dates = ['2026-12-20', '2026-12-19', '2026-12-13T09:00:00Z', '2026-12-21'];
+      expect(daysAgo(dates, { readerTimeZone: 'America/New_York', now: evening })).to.deep.equal([0, 1, 7, 0]);
+      expect(daysAgo(dates, { readerTimeZone: 'UTC', now: evening })).to.deep.equal([1, 2, 8, 0]);
+      // East of UTC the parent's date is ahead in their morning: 8:00 on December 21 in Auckland.
+      expect(daysAgo(dates, { readerTimeZone: 'Pacific/Auckland', now: new Date('2026-12-20T19:00:00Z') })).to.deep.equal([1, 2, 8, 0]);
+      // Across the day daylight saving ends in New York (November 1, 2026), a day is still a calendar day.
+      expect(daysAgo(['2026-10-31', '2026-11-01'], { readerTimeZone: 'America/New_York', now: new Date('2026-11-02T04:30:00Z') })).to.deep.equal([1, 0]);
+      // No zone with the approval, or one the runtime does not know: no count, never a guess.
+      expect(daysAgo(dates, { readerTimeZone: null, now: evening })).to.deep.equal([null, null, null, null]);
+      expect(daysAgo(dates, { readerTimeZone: 'Mars/Olympus', now: evening })).to.deep.equal([null, null, null, null]);
+    });
+
+    it('gives the tool\'s answer the count for the zone its host supplies', async function() {
+      const answerWith = async apiOptions => {
+        const sessions = new SessionManager();
+        const sessionId = sessions.createSession('synthetic-user');
+        sessions.setSelectedChild(sessionId, 'synthetic-child', 'Synthetic');
+        const tool = new SearchJournalsTool(sessions, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token', ...apiOptions });
+        // An entry dated today in Kiritimati (UTC+14), which is tomorrow in Honolulu and, for ten hours of the day, in UTC.
+        const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Kiritimati' }).format(new Date());
+        tool.apiClient.client.defaults.adapter = async config => ({
+          status: 200, statusText: 'OK', headers: {}, config, data: { results: [{ document: { journalEntryId: 'entry-1', date: '2020-01-01' } }, { document: { journalEntryId: 'entry-2', date } }] }
+        });
+        return (await tool.execute({ query: 'visual timer' }, sessions.getSession(sessionId))).results.map(result => result.daysAgo);
+      };
+      const [longAgo, today] = await answerWith({ readerTimeZone: 'Pacific/Kiritimati' });
+      expect(today).to.equal(0);
+      expect(longAgo).to.be.greaterThan(2000);
+      expect(await answerWith({ readerTimeZone: null })).to.deep.equal([null, null]);
+      // The library gives no zone and keeps counting from its own machine's midnight.
+      expect((await answerWith({}))[0]).to.be.a('number');
+    });
+
     it('should handle null daysAgo for invalid dates', function() {
       const mockApiResponse = {
         results: [{

@@ -282,6 +282,29 @@ describe('Hosted tools against the real API', function () {
       });
     }
 
+    it('counts a search result\'s days from today in the approval\'s time zone, and gives no count while the approval has none (AC-TOOLS-01)', async function () {
+      // A zone whose date is not the UTC date at this moment, so a count from the function's own clock would differ.
+      const zone = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago';
+      const dateThere = daysBack => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(Date.now() - daysBack * 86400000));
+      // The search index is not built for this test's entries, so the API's answer to the search is given in its place.
+      live.intercept = request => (request.url.split('?')[0] === `/v1/children/${noahId}/journal/search`
+        ? { status: 200, body: { results: [0, 1, 9].map(daysBack => ({ document: { journalEntryId: `journal_entry_${daysBack}`, date: dateThere(daysBack) } })) } }
+        : undefined);
+      const daysAgo = async tokens => {
+        const hosted = await claude(tokens, 'auto');
+        try {
+          await hosted.call('select_child', { childName: 'Noah' });
+          return JSON.parse(await hosted.call('search_journal_entries', { query: 'visual timer' })).results.map(result => result.daysAgo);
+        } finally {
+          await hosted.close();
+        }
+      };
+      // Sam approved without a time zone: no count, never one from the server's date.
+      expect(await daysAgo(sams)).to.deep.equal([null, null, null]);
+      sams = await live.connect(sam, undefined, { timeZone: zone });
+      expect(await daysAgo(sams)).to.deep.equal([0, 1, 9]);
+    });
+
     it('tells a parent to add one address in Claude, sign in and approve, and nothing to install, in the help article the help tool serves', function () {
       const docs = process.env.VM_PRODUCT_DOCS_CHECKOUT || `${process.env.VM_API_CHECKOUT}/../product-docs`;
       const article = readFileSync(`${docs}/docs/ai-tools-integration.md`, 'utf8');

@@ -47,6 +47,10 @@ export class MemoryImportRows {
       this.failWrites -= 1;
       throw new Error('The table did not answer');
     }
+    // DynamoDB refuses a transaction that names one item twice, whatever its conditions.
+    if (new Set(ops.map(op => op.suffix)).size !== ops.length) {
+      throw Object.assign(new Error('Transaction request cannot include multiple operations on one item'), { name: 'ValidationException' });
+    }
     const selection = this.selections.get(connectionId);
     if (!selection || selection.childId !== childId || selection.selectionRevision !== selectionRevision ||
       (activeRequestId !== undefined && selection.activeRequestId !== activeRequestId)) return { failed: 'selection' };

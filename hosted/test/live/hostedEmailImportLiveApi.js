@@ -271,6 +271,26 @@ describe('Hosted email import against the real API', function () {
       });
     }
 
+    it('checks two received emails that each replace the same forward held from an earlier check', async function () {
+      const assistant = await assistantOf(lindseys, 'auto');
+      const started = await assistant.begin(mayaId);
+      // Sam forwarded a teacher's note. Two emails from that teacher with the same subject then turn
+      // up four minutes apart: two emails, each within two minutes of the time the forward gave.
+      const sent = minutesAgo(3000 + Math.floor(Math.random() * 5000));
+      const local = new Intl.DateTimeFormat('sv-SE', { timeZone: ZONE, dateStyle: 'short', timeStyle: 'short' }).format(sent).replace(' ', 'T');
+      const note = email({ internetMessageId: undefined });
+      const forward = await assistant.check(started.requestHandle, [{ ...note, forwarded: true, forwardedFrom: sam.email, arrivedAt: local }]);
+      expect(forward.results?.map(result => result.status), JSON.stringify(forward)).to.deep.equal(['new']);
+      const received = [-2, 2].map(minutes => ({ ...note, ref: nextRef++, arrivedAt: new Date(sent.getTime() + minutes * 60000).toISOString() }));
+
+      // Both replace the forward, whose stored row one transaction may name only once.
+      const both = await assistant.check(started.requestHandle, received);
+      expect(both.results?.map(result => [result.status, result.supersededRef]), JSON.stringify(both)).to.deep.equal([['new', note.ref], ['new', note.ref]]);
+      expect((await assistant.prepare(started.requestHandle, [forward.results[0].candidateHandle])).error).to.include('a later check replaced');
+      const list = await assistant.prepare(started.requestHandle, both.results.map(result => result.candidateHandle));
+      expect(list).to.include({ emailCount: 2 });
+    });
+
     it('omits what the journal already has from a later search, in either parent\'s mailbox', async function () {
       const fresh = email();
       // The same mailbox searched again: nothing already added is offered, the forward included.
@@ -568,25 +588,63 @@ describe('Hosted email import against the real API', function () {
       expect(additions).to.equal(2);
     });
 
-    it('lapses an approved list when the permission is turned off and on again before anything was sent', async function () {
+    it('tells Claude what earlier calls saved and left unconfirmed when the permission is turned off between two calls, and lapses the list when it is turned on again', async function () {
       const assistant = await assistantOf(lindseys, 'legacy');
-      const mails = [email(), email()];
+      const mails = [email(), email(), email()];
       const { started, handles, list, items } = await listOf(assistant, mayaId, mails);
       const before = (await storedImports(mayaId)).length;
 
+      // Call one: the first email is saved. The second is saved too, but no answer to it, or to
+      // either retry, gets back to the tool.
+      let additions = 0;
+      live.intercept = async request => {
+        if (!isPostTo(request, importPath(mayaId)) || ++additions === 1) return undefined;
+        if (additions === 2) {
+          const chunks = [];
+          for await (const chunk of request) chunks.push(chunk);
+          const saved = await app().post(importPath(mayaId)).set('Authorization', request.headers.authorization)
+            .set('Content-Type', 'application/json').send(Buffer.concat(chunks).toString('utf8'));
+          expect(saved.status, JSON.stringify(saved.body)).to.equal(201);
+        }
+        return { status: 503, body: {} };
+      };
+      const first = await assistant.add(list.listHandle, items.slice(0, 2));
+      live.intercept = undefined;
+      expect(first, JSON.stringify(first)).to.include({ added: 1, failed: 0, uncertain: 1, complete: false });
+      expect(first.results[1]).to.include({ outcome: 'uncertain', saved: 'unknown' });
+      expect(additions).to.equal(4);
+      const unconfirmed = { candidateHandle: handles[1], saved: 'unknown' };
+
+      // The parent turns the switch off in the app. The next call sends nothing, and still says
+      // which email was saved and which may have been, whether or not the call carries them.
       await setChanges(lindsey, false);
-      await setChanges(lindsey, true);
       live.apiRequests.length = 0;
-      // The permission is on, but it is not the permission the parent approved this list under.
-      expect((await assistant.add(list.listHandle, items)).error).to.equal(STALE);
-      expect((await assistant.add(list.listHandle, items)).error).to.include('no longer active');
+      const off = await assistant.add(list.listHandle, items.slice(1));
+      expect(off, JSON.stringify(off)).to.include({ added: 0, failed: 0, uncertain: 1, notAttempted: 1, complete: false, ended: true, message: CHANGES_OFF });
+      expect(off.results[0]).to.deep.equal({ ...unconfirmed, outcome: 'uncertain', reason: UNCONFIRMED_AT_END });
+      expect(off.results[1]).to.include({ candidateHandle: handles[2], outcome: 'not_attempted' });
+      expect(off.earlierOutcomes).to.deep.equal({ added: [handles[0]] });
+
+      // On again: a permission the parent did not approve this list under. The call that finds
+      // the list lapsed reports the same, and a call after it learns nothing more.
+      await setChanges(lindsey, true);
+      const lapsed = await assistant.add(list.listHandle, items.slice(2));
+      expect(lapsed, JSON.stringify(lapsed)).to.include({ added: 0, failed: 0, uncertain: 0, notAttempted: 1, complete: false, ended: true, message: STALE });
+      expect(lapsed.earlierOutcomes).to.deep.equal({ added: [handles[0]], uncertain: [unconfirmed] });
+      expect((await assistant.add(list.listHandle, items.slice(2))).error).to.include('no longer active');
       expect((await assistant.check(started.requestHandle, [email()])).error).to.include('no longer active');
       expect((await assistant.prepare(started.requestHandle, handles)).error).to.include('no longer active');
       expect(sentTo(importPath(mayaId))).to.deep.equal([]);
-      expect(await storedImports(mayaId)).to.have.length(before);
-      // Asked again, under the permission as it is now, the same emails can be added.
-      const again = await listOf(assistant, mayaId, mails.map(mail => ({ ...mail, ref: nextRef++ })));
-      expect(await assistant.add(again.list.listHandle, again.items)).to.include({ added: 2, complete: true });
+      expect(await storedImports(mayaId)).to.have.length(before + 2);
+      // Asked again, under the permission as it is now, the email never sent can be added. Neither
+      // the saved email nor the unconfirmed one is added a second time.
+      const again = await assistant.begin(mayaId);
+      const checked = await assistant.check(again.requestHandle, mails.map(mail => ({ ...mail, ref: nextRef++ })));
+      expect(checked.results?.map(result => result.status), JSON.stringify(checked)).to.deep.equal(['omit', 'omit', 'new']);
+      const rest = checked.results[2].candidateHandle;
+      const relisted = await assistant.prepare(again.requestHandle, [rest]);
+      expect(await assistant.add(relisted.listHandle, [itemFor(mails[2], rest)])).to.include({ added: 1, complete: true });
+      expect(await storedImports(mayaId)).to.have.length(before + 3);
     });
 
     it('reports a save it could not confirm when the approval ends before the retry, and lapses the list for a new approval', async function () {

@@ -114,8 +114,13 @@ describe('Email import search period', function () {
       expect(resolveApprovalTimeZone('America/Chicago')).to.equal('America/Chicago');
       expect(resolveApprovalTimeZone('UTC')).to.equal('UTC');
       for (const zone of ['+05:00', '', null, undefined, 'Mars/Olympus']) {
-        expect(() => resolveApprovalTimeZone(zone), String(zone)).to.throw(PeriodError, /Check the device's time zone, then turn "Let Claude make changes" off and on again in AI Tool Access/);
+        expect(() => resolveApprovalTimeZone(zone), String(zone)).to.throw(PeriodError,
+          /^VillageMetrics does not know which time zone you are in, so it cannot place emails on the right day\. Turn "Let Claude make changes" off and on again in AI Tool Access in the VillageMetrics app, then ask again\.$/);
       }
+      // AC-TOOLS-02: the message sends the parent to the app, never to their device or its settings.
+      let refusal;
+      try { resolveApprovalTimeZone(null); } catch (error) { refusal = error.message; }
+      expect(refusal).to.not.match(/device|phone|computer|settings|install|update/i);
     });
 
     it('never reads the zone from the process', function () {
