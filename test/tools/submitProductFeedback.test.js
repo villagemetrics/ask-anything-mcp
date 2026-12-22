@@ -15,7 +15,7 @@ describe('Submit Product Feedback Tool', () => {
       })
     };
     
-    tool = new SubmitProductFeedbackTool(mockSessionManager);
+    tool = new SubmitProductFeedbackTool(mockSessionManager, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
     tool.apiClient = mockApiClient; // Override with mock
   });
 

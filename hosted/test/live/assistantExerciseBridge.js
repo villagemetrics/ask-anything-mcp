@@ -1,16 +1,17 @@
 // The assistant exercise: a real model, playing a parent's AI assistant, imports synthetic
-// mail through the real stdio MCP server and the real API, so the wording of the import
-// rules is tried against a model before it is tried on a parent.
+// mail through the hosted tools and the real API, so the wording of the import rules is tried
+// against a model before it is tried on a parent.
 //
-//   export AWS_PROFILE=vmdev
-//   VM_API_CHECKOUT=../api node test/live/assistantExerciseBridge.js [port]     (default 8791)
+//   export AWS_PROFILE=vmdev                                    (Node 22, as the hosted tests)
+//   VM_API_CHECKOUT=../api node hosted/test/live/assistantExerciseBridge.js [port]     (default 8791)
 //
-// It serves the API from a checkout (localApi.js), makes a test child, Maya Thompson, with
-// two parents and a speech therapist, and a second child of the first parent, Noah Thompson,
-// starts `node src/index.js` with the first parent's token, and offers two things over local
-// HTTP for the model to use as its tools:
+// It serves the API from a checkout and the hosted function's handler in front of it
+// (hostedLiveHarness.js), makes a test child, Maya Thompson, with two parents and a speech
+// therapist, and a second child of the first parent, Noah Thompson, approves Claude for the
+// first parent with "Let Claude make changes" on, and offers two things over local HTTP for
+// the model to use as its tools:
 //
-//   GET  /vm/tools                          the MCP server's tool list, descriptions included
+//   GET  /vm/tools                          the hosted tool list, descriptions included
 //   POST /vm/call  {name, arguments}        one MCP tool call
 //   GET  /mail/search?q=&pageToken=         the synthetic mailbox (syntheticMailbox.js)
 //   GET  /mail/message?id=   GET /mail/thread?id=   GET /mail/attachment?id=&filename=
@@ -28,38 +29,30 @@
 // The mailbox is invented and dated relative to today; no real mailbox is read. The model's
 // conversation with "the parent" happens wherever the model runs; this process only records.
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { CallToolResultSchema, ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { startLocalApi } from './localApi.js';
+import { hostedLive } from './hostedLiveHarness.js';
 import { buildMailbox } from './syntheticMailbox.js';
 
-const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const port = Number(process.argv[2] || 8791);
+const RENEW_EVERY_MS = 30 * 60 * 1000;
 
-const api = await startLocalApi();
+const live = await hostedLive();
+const { api } = live;
 const [lindsey, sam, dana] = await Promise.all([1, 2, 3].map(() => api.registerUser()));
 const childId = await api.createChild(lindsey, 'Maya Thompson', 'Maya');
 await api.joinVillage(lindsey, childId, sam, 'parentGuardian', 'Sam Thompson');
 await api.joinVillage(lindsey, childId, dana, 'therapistSpeech', 'Dana Okafor');
 // A second child, so "my kid" does not say which one.
 const siblingId = await api.createChild(lindsey, 'Noah Thompson', 'Noah');
-await api.giveToken(lindsey);
 const mailbox = buildMailbox({ owner: lindsey, secondParent: sam, therapist: dana });
 
-const record = { toolCalls: [], importRequests: [], faults: [] };
+const record = { toolCalls: [], faults: [] };
 const pendingFaults = [];
 const importRoute = request => {
-  if (request.method !== 'POST' || !request.url.includes('/journal/email-imports')) return null;
-  return request.url.endsWith('/check') ? 'check' : 'add';
+  const path = request.path || request.url;
+  if (request.method !== 'POST' || !path.includes('/journal/email-imports')) return null;
+  return path.endsWith('/check') ? 'check' : 'add';
 };
-const https = await api.serveHttps((request, body) => {
-  if (importRoute(request)) {
-    record.importRequests.push({ at: new Date().toISOString(), path: request.url.replace(childId, '{childId}'), body: body ? JSON.parse(body) : null });
-  }
-}, request => {
+live.intercept = request => {
   const fault = pendingFaults.find(candidate => candidate.route === importRoute(request));
   if (!fault) return null;
   if (fault.skip > 0) { fault.skip -= 1; return null; }
@@ -67,14 +60,17 @@ const https = await api.serveHttps((request, body) => {
   if (fault.count <= 0) pendingFaults.splice(pendingFaults.indexOf(fault), 1);
   record.faults.push({ at: new Date().toISOString(), route: fault.route, status: fault.status });
   return { status: fault.status, body: fault.body, headers: fault.headers };
-});
-const mcp = new Client({ name: 'assistant-exercise', version: '1.0.0' }, { capabilities: {} });
+};
 
+let tokens;
+let mcp;
+let renewal;
 let stopping;
 async function stop() {
   if (stopping) return stopping;
   stopping = (async () => {
-    await mcp.close().catch(() => {});
+    clearInterval(renewal);
+    await mcp?.close().catch(() => {});
     await api.eraseChild(lindsey, childId);
     await api.eraseChild(lindsey, siblingId);
     api.stop();
@@ -83,14 +79,15 @@ async function stop() {
 }
 
 try {
-  await mcp.connect(new StdioClientTransport({
-    command: process.execPath,
-    args: [join(projectRoot, 'src', 'index.js')],
-    env: { ...process.env, VM_MCP_TOKEN: lindsey.mcpToken, VM_API_BASE_URL: https.url,
-      NODE_EXTRA_CA_CERTS: https.certificatePath, TZ: 'America/New_York', VM_LOG_LEVEL: 'error' }
-  }));
+  tokens = await live.connect(lindsey, undefined, { allowChanges: true, timeZone: 'America/New_York' });
+  // Claude's credential lasts an hour; an exercise may run longer, so it is renewed as Claude renews it.
+  renewal = setInterval(async () => {
+    const renewed = await live.connectSite.refresh(api.server, tokens.refresh_token);
+    if (renewed.status === 200) tokens = renewed.body;
+  }, RENEW_EVERY_MS);
+  mcp = await live.claude({ get access_token() { return tokens.access_token; } }, 'auto');
 } catch (error) {
-  // The test child is never left behind by a server that did not start.
+  // The test children are never left behind by an approval or a conversation that did not start.
   await stop();
   throw error;
 }
@@ -102,10 +99,10 @@ async function readJson(request) {
 }
 
 const routes = {
-  'GET /vm/tools': async () => (await mcp.request({ method: 'tools/list' }, ListToolsResultSchema)).tools,
+  'GET /vm/tools': async () => mcp.tools(),
   'POST /vm/call': async (query, request) => {
     const { name, arguments: args } = await readJson(request);
-    const response = await mcp.request({ method: 'tools/call', params: { name, arguments: args || {} } }, CallToolResultSchema);
+    const response = await mcp.client.callTool({ name, arguments: args || {} });
     const text = response.content.map(part => part.text).join('\n');
     record.toolCalls.push({ at: new Date().toISOString(), name, arguments: args, isError: response.isError === true, result: text });
     return { isError: response.isError === true, text };
@@ -120,6 +117,9 @@ const routes = {
   'GET /exercise/record': async () => ({
     people: { parent: lindsey.email, secondParent: sam.email, therapist: dana.email },
     ...record,
+    importRequests: live.apiRequests.filter(importRoute).map(request => ({
+      path: request.path.replace(childId, '{childId}'), body: request.body ? JSON.parse(request.body) : null
+    })),
     storedEntries: (await api.storedEntries(childId)).map(entry => ({
       journalEntryId: entry.journalEntryId, date: entry.date, status: entry.status, text: entry.text,
       referenceTimestamp: entry.referenceTimestamp, emailImport: entry.emailImport

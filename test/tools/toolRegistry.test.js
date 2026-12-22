@@ -2,6 +2,8 @@ import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
 
+const CREDENTIAL = { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' };
+
 describe('Tool Registry', function() {
   let sessionManager;
   
@@ -11,7 +13,7 @@ describe('Tool Registry', function() {
 
   describe('Tool Registration', function() {
     it('should include select_child tool by default', function() {
-      const registry = new ToolRegistry(sessionManager, null, {}, {});
+      const registry = new ToolRegistry(sessionManager, CREDENTIAL, {});
       const tools = registry.getToolDefinitions();
       
       const toolNames = tools.map(tool => tool.name);
@@ -21,7 +23,7 @@ describe('Tool Registry', function() {
 
     it('should exclude select_child tool when child switching is disabled', function() {
       const mcpOptions = { allowChildSwitching: false };
-      const registry = new ToolRegistry(sessionManager, null, {}, mcpOptions);
+      const registry = new ToolRegistry(sessionManager, CREDENTIAL, mcpOptions);
       const tools = registry.getToolDefinitions();
       
       const toolNames = tools.map(tool => tool.name);
@@ -31,7 +33,7 @@ describe('Tool Registry', function() {
 
     it('should include select_child tool when child switching is explicitly enabled', function() {
       const mcpOptions = { allowChildSwitching: true };
-      const registry = new ToolRegistry(sessionManager, null, {}, mcpOptions);
+      const registry = new ToolRegistry(sessionManager, CREDENTIAL, mcpOptions);
       const tools = registry.getToolDefinitions();
       
       const toolNames = tools.map(tool => tool.name);
@@ -41,7 +43,7 @@ describe('Tool Registry', function() {
 
     it('should include all other expected tools regardless of child switching setting', function() {
       const mcpOptions = { allowChildSwitching: false };
-      const registry = new ToolRegistry(sessionManager, null, {}, mcpOptions);
+      const registry = new ToolRegistry(sessionManager, CREDENTIAL, mcpOptions);
       const tools = registry.getToolDefinitions();
       
       const toolNames = tools.map(tool => tool.name);
@@ -66,8 +68,8 @@ describe('Tool Registry', function() {
 
   describe('Tool Count', function() {
     it('should have exactly one more tool when child switching is enabled vs disabled', function() {
-      const registryEnabled = new ToolRegistry(sessionManager, null, {}, { allowChildSwitching: true });
-      const registryDisabled = new ToolRegistry(sessionManager, null, {}, { allowChildSwitching: false });
+      const registryEnabled = new ToolRegistry(sessionManager, CREDENTIAL, { allowChildSwitching: true });
+      const registryDisabled = new ToolRegistry(sessionManager, CREDENTIAL, { allowChildSwitching: false });
       
       const toolsEnabled = registryEnabled.getToolDefinitions();
       const toolsDisabled = registryDisabled.getToolDefinitions();

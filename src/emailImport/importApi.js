@@ -5,26 +5,33 @@
  *   const api = new EmailImportApi(vmApiClient);
  *   const budget = new CallBudget({ receivedAt: Date.now(), signal });   // 45 seconds from receipt of the tool call
  *   await api.check(childId, [{ exactKey, nearKeys }], budget);
- *   //   -> { outcome: 'checked', statuses: ['new', 'omit', 'unavailable'], permissionVersion }
+ *   //   -> { outcome: 'checked', statuses: ['new', 'omit', 'unavailable'], permissionVersion, parentsAndGuardians? }
  *   //   -> { outcome: 'rejected', reason }                 the API refused the input (400/413)
  *   //   -> { outcome: 'unanswered', reason }               no usable answer inside the budget
  *   //   -> { outcome: 'ended', stop, code }                401, 403: the whole request is over
  *   await api.add(childId, { attemptId, permissionVersion, ... }, budget);
+ *   await api.add(childId, addition, budget, { unconfirmed: { saved: 'unknown' } });   // an earlier call got no answer for this attempt
  *   //   -> { outcome: 'added', journalEntryId, date, analysis, replay }
  *   //   -> { outcome: 'omit' }
  *   //   -> { outcome: 'failed', reason, retryable }        not saved
  *   //   -> { outcome: 'uncertain', saved, reason }         may be saved: retry with the same attempt
- *   //   -> { outcome: 'ended', stop, code }                401, 403 or a stale permission version
+ *   //   -> { outcome: 'ended', stop, code, unconfirmed? }   401, 403 or a stale permission version;
+ *   //                                                      unconfirmed: { saved } when an earlier request of
+ *   //                                                      this attempt, in this call or one before it, got
+ *   //                                                      no answer and may have saved it
  *   // `stop` on a failed or uncertain result ('saturated', 'deadline', 'cancelled') tells the
  *   // caller to send nothing more in this tool call.
  *
  * Each API request times out at the smaller of 25 seconds and the time left. A transient
  * failure (a timeout, no reply, a 429 or a retryable 5xx other than EMAIL_IMPORT_BUSY) is
  * retried at most twice; EMAIL_IMPORT_BUSY has its own budget of three. No request or wait
- * starts with fewer than 10 seconds left, and none after the host cancels the call.
+ * starts with fewer than 10 seconds left, and none after the host cancels the call. On the
+ * earlier protocol a call is cancelled by a separate request, so each dispatch is also
+ * conditioned on the call's stored record still saying it is running (budget.confirm).
  */
 
 import { createLogger } from '../utils/logger.js';
+import { CONNECTION_ENDED_MESSAGE } from '../clients/vmApiClient.js';
 
 const logger = createLogger('EmailImportApi');
 
@@ -38,14 +45,38 @@ export const LIMITS = Object.freeze({
 
 /** The time one tool call has left, measured from when the call was received. */
 export class CallBudget {
-  constructor({ receivedAt, signal, now = Date.now } = {}) {
+  /**
+   * @param {Function} [confirmRunning] - async () => boolean: whether the call's stored record
+   *   still says it is running. Given for a call on the earlier protocol; absent otherwise.
+   */
+  constructor({ receivedAt, signal, confirmRunning, now = Date.now } = {}) {
     this.now = now;
     this.deadlineAt = (receivedAt ?? now()) + LIMITS.CALL_DEADLINE_MS;
     this.signal = signal;
+    this.confirmRunning = confirmRunning;
+    this.withdrawn = false;
   }
 
   get cancelled() {
-    return this.signal?.aborted === true;
+    return this.withdrawn || this.signal?.aborted === true;
+  }
+
+  /**
+   * Whether a request may be dispatched now: not cancelled, ten seconds left and, where the
+   * call has a stored record, that record still running. A record that cannot be read does
+   * not prove the call is wanted, so it stops the call.
+   */
+  async confirm() {
+    if (!this.canStart()) return false;
+    if (!this.confirmRunning) return true;
+    let running = false;
+    try {
+      running = (await this.confirmRunning()) === true;
+    } catch (error) {
+      logger.warn({ event: 'email_import.call_record_unreadable', errorName: error?.name }, 'The call record could not be read');
+    }
+    if (!running) this.withdrawn = true;
+    return running;
   }
 
   remaining() {
@@ -79,8 +110,8 @@ function defaultSleep(ms, signal) {
   });
 }
 
-const checkPath = childId => `/v1/children/${childId}/journal/email-imports/check`;
-const addPath = childId => `/v1/children/${childId}/journal/email-imports`;
+export const checkPath = childId => `/v1/children/${childId}/journal/email-imports/check`;
+export const addPath = childId => `/v1/children/${childId}/journal/email-imports`;
 
 export class EmailImportApi {
   /**
@@ -113,14 +144,15 @@ export class EmailImportApi {
   async check(childId, candidates, budget) {
     let retries = 0;
     for (;;) {
-      if (!budget.canStart()) return this.logged('check', { outcome: 'unanswered', reason: budget.stopReason(), retries });
+      if (!(await budget.confirm())) return this.logged('check', { outcome: 'unanswered', reason: budget.stopReason(), retries });
       const response = await this.send(checkPath(childId), { candidates }, budget);
       const status = response?.status;
       if (status === 200) {
         const results = Array.isArray(response.data?.results) ? response.data.results : [];
         return this.logged('check', {
           outcome: 'checked', statuses: candidates.map((candidate, index) => results[index]?.status),
-          permissionVersion: response.data?.permissionVersion, retries
+          permissionVersion: response.data?.permissionVersion,
+          ...(Array.isArray(response.data?.parentsAndGuardians) ? { parentsAndGuardians: response.data.parentsAndGuardians } : {}), retries
         });
       }
       if (status === 401) return this.logged('check', { outcome: 'ended', stop: 'unauthorized', retries });
@@ -140,12 +172,18 @@ export class EmailImportApi {
 
   // ---------------------------------------------------------------- add
 
-  async add(childId, addition, budget) {
+  /**
+   * @param {Object} [earlier]
+   * @param {Object} [earlier.unconfirmed] - `{ saved }` when an earlier call sent this attempt
+   *   and could not confirm it. A refusal that says nothing about that attempt (busy, saturated,
+   *   unavailable, or the end of the request) then leaves the email uncertain, never "not saved".
+   */
+  async add(childId, addition, budget, { unconfirmed } = {}) {
     let transientRetries = 0;
     let busyRetries = 0;
     // An earlier request of this attempt may have saved the email without its answer arriving.
-    let sawUncertain = false;
-    let sawSaved = false;
+    let sawUncertain = !!unconfirmed;
+    let sawSaved = unconfirmed?.saved === true;
     const counts = () => ({ retries: transientRetries, busyRetries });
     const unsettled = (reason, stop) => this.logged('add', sawUncertain
       ? { outcome: 'uncertain', saved: sawSaved ? true : 'unknown', reason: sawSaved ? REASONS.savedAwaitingProcessing : REASONS.noAnswer, ...(stop ? { stop } : {}), ...counts() }
@@ -163,9 +201,15 @@ export class EmailImportApi {
         });
       }
       if (status === 200 && data.status === 'omit') return this.logged('add', { outcome: 'omit', ...counts() });
-      if (status === 401) return this.logged('add', { outcome: 'ended', stop: 'unauthorized', ...counts() });
-      if (status === 403) return this.logged('add', { outcome: 'ended', stop: 'refused', code: data.code, ...counts() });
-      if (status === 409 && data.code === 'MCP_PERMISSION_STALE') return this.logged('add', { outcome: 'ended', stop: 'stale', code: data.code, ...counts() });
+      // A refusal of the whole request says nothing about an earlier request of this attempt
+      // that got no answer: that one may have saved the email, so it stays unconfirmed.
+      const ended = (stop, code) => this.logged('add', {
+        outcome: 'ended', stop, ...(code ? { code } : {}),
+        ...(sawUncertain ? { unconfirmed: { saved: sawSaved ? true : 'unknown' } } : {}), ...counts()
+      });
+      if (status === 401) return ended('unauthorized');
+      if (status === 403) return ended('refused', data.code);
+      if (status === 409 && data.code === 'MCP_PERMISSION_STALE') return ended('stale', data.code);
       if (status && status < 500 && status !== 429) {
         // Invalid input, too large, or an attempt reused with different content: never retried.
         return this.logged('add', {
@@ -182,7 +226,7 @@ export class EmailImportApi {
         }
         await this.sleep(waitMs, budget.signal);
         // Cancelled while waiting: nothing was sent, so this is still a refusal before any write.
-        if (budget.cancelled) return unsettled(REASONS.busy, 'cancelled');
+        if (!(await budget.confirm())) return unsettled(REASONS.busy, budget.stopReason());
         busyRetries += 1;
         continue;
       }
@@ -202,7 +246,7 @@ export class EmailImportApi {
         return unsettled(saturated ? REASONS.saturated : REASONS.unavailable, stop);
       }
       await this.sleep(waitMs, budget.signal);
-      if (budget.cancelled) return unsettled(saturated ? REASONS.saturated : REASONS.unavailable, 'cancelled');
+      if (!(await budget.confirm())) return unsettled(saturated ? REASONS.saturated : REASONS.unavailable, budget.stopReason());
       transientRetries += 1;
     }
   }
@@ -225,19 +269,20 @@ const REASONS = Object.freeze({
   savedAwaitingProcessing: 'This email was saved, but its processing has not started yet. Try it again to finish.'
 });
 
+/** What to say of an email whose save was never confirmed when its import ended. */
+export const UNCONFIRMED_AT_END = 'VillageMetrics did not confirm whether this email was saved before this import ended. ' +
+  'It may be in the journal. A new import will not add it twice.';
+
 /** What to tell the parent when VillageMetrics refuses the import outright. */
 export function refusalMessage(stop, code, childLabel) {
-  if (stop === 'unauthorized') {
-    return 'Your VillageMetrics token is no longer valid. Generate a new one in the VillageMetrics app under AI Tool Access, ' +
-      'update this AI tool\'s configuration and ask again.';
-  }
+  if (stop === 'unauthorized') return CONNECTION_ENDED_MESSAGE;
   if (stop === 'stale') {
-    return 'Your AI Tool Access settings changed while emails were being added, so the remaining emails were not sent. ' +
+    return 'Your AI Tool Access settings changed after this import began, so nothing more was sent. ' +
       'Start the import again: emails already added are not added twice.';
   }
   switch (code) {
     case 'MCP_CHANGES_DISABLED':
-      return 'Turn on Let AI tools make changes in AI Tool Access.';
+      return 'Turn on "Let Claude make changes" in AI Tool Access in the VillageMetrics app, then ask again.';
     case 'MCP_CHILD_ACCESS_DENIED':
       return `Only a parent or guardian of ${childLabel} can import email for them.`;
     case 'MCP_READ_ONLY_ACCESS':

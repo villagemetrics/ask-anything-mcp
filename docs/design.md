@@ -1,8 +1,8 @@
-# Ask Anything MCP Server - Technical Design
+# Ask Anything MCP - Technical Design
 
 ## 1. Overview
 
-This MCP server provides AI agents with access to Village Metrics behavioral data through a stateful, session-based interface. The server acts as a pure API client, transforming verbose Village Metrics API responses into concise, LLM-optimized formats.
+These tools give AI agents access to Village Metrics behavioral data through a stateful, session-based interface. They act as a pure API client, transforming verbose Village Metrics API responses into concise, LLM-optimized formats.
 
 **Key Features**:
 - **Stateful Sessions**: Select child once, use for all subsequent tools
@@ -15,8 +15,9 @@ This MCP server provides AI agents with access to Village Metrics behavioral dat
 ```
 ask-anything-mcp/
 ├── src/
-│   ├── index.js              # MCP server entry point
-│   ├── auth/                 # JWT validation
+│   ├── index.js              # The package's command: prints how to connect Claude
+│   ├── lib/                  # Library mode, used by our own services
+│   ├── emailImport/          # Email import tools, offered by the hosted function only
 │   ├── session/              # Stateful session management
 │   ├── tools/                # Tool implementations
 │   │   ├── session/          # Child selection tools
@@ -28,6 +29,7 @@ ask-anything-mcp/
 │   ├── transformers/         # API response condensation
 │   ├── clients/              # Village Metrics API client
 │   └── utils/                # Logging utilities
+├── hosted/                   # The hosted function behind connect.villagemetrics.com/mcp
 ├── test/                     # Mocha tests organized by tool
 ├── docs/
 │   └── design.md             # MCP-specific technical details
@@ -52,46 +54,17 @@ ask-anything-mcp/
    - Reduces token usage by 50%+
    - Preserves semantic meaning
 
-## 3. Authentication Flow
+## 3. Authentication
 
-### 3.1 Token Generation (Via Existing API)
-```javascript
-// Mobile app calls YOUR EXISTING API (not MCP) to generate token
-// This endpoint would be added to api.villagemetrics.com
-const response = await api.post('/v1/auth/mcp-token', {
-  purpose: 'claude_desktop_access',
-  expiresIn: '30d'  // Long-lived for desktop use
-  // Mobile app can request different expiry based on use case
-});
+The tools hold no credential of their own. Each host passes one to `VMApiClient`, and the API decides what it may do:
 
-// Returns your existing JWT token or a new scoped token
-{
-  "token": "existing_jwt_token_or_scoped_version",
-  "expiresAt": "2024-02-15T12:00:00Z",
-  "permissions": ["read", "write"]  // Support both read and write operations
-  // Write permissions would enable future tools like:
-  // - create_behavior_goal
-  // - delete_behavior_goal
-  // - add_journal_entry
-}
-```
+| `tokenType` | Who uses it | What it is |
+|---|---|---|
+| `delegated` | The hosted function | A credential the API issues for one request of an assistant a parent approved. It lasts at most 60 seconds. |
+| `auth` | ask-anything-engine, for Ask Anything | The person's own app sign-in |
+| `mcp` | Our automated insights | VillageMetrics' system credential, the only `vm_mcp_` token the API accepts |
 
-### 3.2 MCP Server Validation
-```javascript
-class TokenValidator {
-  async validateToken(token) {
-    // Verify JWT signature
-    const decoded = jwt.verify(token, publicKey);
-    
-    // Extract user context
-    return {
-      userId: decoded.sub,
-      permissions: decoded.permissions,
-      expiresAt: decoded.exp
-    };
-  }
-}
-```
+How a parent connects Claude, and how the hosted function gets its credential, is designed in the `product` repository: `docs/prds/remote-ai-access/technical-design.md`.
 
 ## 4. Session Management
 
@@ -238,35 +211,8 @@ function transformBehaviorData(raw) {
 
 ## 7. MCP Protocol Implementation
 
-### 7.1 Server Initialization
-```javascript
-#!/usr/bin/env node
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-
-const server = new Server({
-  name: "ask-anything-mcp",
-  version: "1.0.0"
-}, {
-  capabilities: {
-    tools: {}
-  }
-});
-
-// Register tool handlers
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return { tools: toolManifest.tools };
-});
-
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
-  return await handleToolCall(name, args);
-});
-
-// Start server
-const transport = new StdioServerTransport();
-await server.connect(transport);
-```
+### 7.1 Server
+The MCP server is the hosted function: `hosted/src/httpHandler.js` receives the request and `hosted/src/toolServer.js` builds the server for it from the same `ToolRegistry` library mode uses. The published package starts no server.
 
 ### 7.2 Error Handling
 ```javascript
@@ -308,7 +254,6 @@ async function handleToolCall(toolName, args) {
 ```bash
 # Optional - defaults to production
 VM_API_BASE_URL=https://api.villagemetrics.com  # Full URL (defaults to production, use api-dev.villagemetrics.com for dev)
-VM_MCP_TOKEN=<user_mcp_token>  # User's MCP token from Village Metrics app
 
 # Optional
 VM_LOG_LEVEL=info  # Bunyan log levels: trace, debug, info, warn, error, fatal
@@ -316,33 +261,8 @@ VM_CACHE_TTL=300
 VM_MAX_RESULTS=10
 ```
 
-### 8.2 Getting a User Token
-For testing, you need a real MCP token from Village Metrics:
-
-1. **MCP Token method** (current):
-   - Log into the Village Metrics app
-   - Go to Settings → Connect AI Tools
-   - Generate MCP token (format: vm_mcp_xxxx_xxxx_xxxx_xxxx)
-   - Export as `VM_MCP_TOKEN`
-
-2. **Legacy method** (deprecated):
-   - Use browser dev tools to capture JWT from API calls
-   - Not recommended - use MCP tokens for AI tool integration
-
-### 8.2 Claude Desktop Configuration
-```json
-{
-  "mcpServers": {
-    "ask-anything": {
-      "command": "npx",
-      "args": ["@villagemetrics-public/ask-anything-mcp"],
-      "env": {
-        "VM_MCP_TOKEN": "<token_from_app>"
-      }
-    }
-  }
-}
-```
+### 8.2 Connecting Claude
+A parent adds `https://connect.villagemetrics.com/mcp` in Claude, signs in and approves. See [QUICK_START.md](../QUICK_START.md).
 
 ## 9. Testing Strategy
 
@@ -387,27 +307,20 @@ describe('MCP Server', () => {
   },
   "type": "module",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^0.5.0",
-    "axios": "^1.6.0",
-    "jsonwebtoken": "^9.0.0"
+    "axios": "^1.7.2",
+    "bunyan": "^1.8.15"
   }
 }
 ```
 
-### 10.2 Usage Instructions
-```bash
-# Install globally
-npm install -g @villagemetrics-public/ask-anything-mcp
-
-# Or use directly with npx
-npx @villagemetrics-public/ask-anything-mcp
-```
+### 10.2 Who uses the package
+Our own services install it as a library. Its command, `ask-anything-mcp`, is kept only so that an old setup that still runs it is told how to connect Claude now.
 
 ## 11. Security Considerations
 
-- JWT tokens are validated on every request
+- The API checks the credential on every request
 - All API calls use HTTPS
-- Tokens are read-only with minimal permissions
+- Access is read-only, except email import once a parent turns on **Let Claude make changes**
 - No PHI is logged or cached beyond session
 - Session data is cleared after 24 hours
 - Rate limiting prevents abuse

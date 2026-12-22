@@ -1,11 +1,14 @@
+import axios from 'axios';
 import { expect } from 'chai';
 import { MCPCore } from '../../src/lib/mcpCore.js';
+
+const CREDENTIAL = { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' };
 
 describe('MCPCore Library', function() {
   let mcpCore;
   
   beforeEach(function() {
-    mcpCore = new MCPCore();
+    mcpCore = new MCPCore(CREDENTIAL);
   });
   
   afterEach(function() {
@@ -29,6 +32,7 @@ describe('MCPCore Library', function() {
       };
       
       const mcpCoreWithChild = new MCPCore({
+        ...CREDENTIAL,
         libraryMode: true,
         preSelectedChildId: testChildId,
         allowChildSwitching: false
@@ -99,7 +103,7 @@ describe('MCPCore Library', function() {
     });
 
     it('should throw error when executing tool without initialization', async function() {
-      const uninitializedCore = new MCPCore();
+      const uninitializedCore = new MCPCore(CREDENTIAL);
       
       try {
         await uninitializedCore.executeTool('listChildren');
@@ -118,28 +122,29 @@ describe('MCPCore Library', function() {
       }
     });
 
-    it('should execute multiple tools in sequence', async function() {
-      const toolCalls = [
-        { name: 'listChildren', arguments: {} },
-        { name: 'getBehaviorScores', arguments: { date: '2025-01-15' } }
-      ];
-      
-      const results = await mcpCore.executeTools(toolCalls);
-      
-      expect(results).to.be.an('array');
-      expect(results.length).to.equal(2);
-      
-      results.forEach((result, index) => {
-        expect(result).to.have.property('toolName', toolCalls[index].name);
-        expect(result).to.have.property('success');
-        
-        if (result.success) {
-          expect(result).to.have.property('result');
-        } else {
-          expect(result).to.have.property('error');
+    // The two credentials the Ask Anything engine and proactive insights pass (AC-RETIRE-04).
+    for (const [credential, bearer] of [
+      [{ tokenType: 'auth', authToken: 'synthetic-app-sign-in' }, 'synthetic-app-sign-in'],
+      [CREDENTIAL, CREDENTIAL.mcpToken]
+    ]) {
+      it(`should read the pre-selected child with the ${credential.tokenType} credential it was given`, async function() {
+        const sent = [];
+        const { adapter } = axios.defaults;
+        axios.defaults.adapter = async config => {
+          sent.push([config.url, config.headers.Authorization]);
+          return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+        };
+        try {
+          const core = new MCPCore({ ...credential, libraryMode: true, preSelectedChildId: 'synthetic-child', allowChildSwitching: false });
+          core.initializeWithUserContext({ userId: 'test-user-123' });
+          await core.executeTools([{ name: 'get_date_range_metadata', arguments: {} }]);
+          core.cleanup();
+        } finally {
+          axios.defaults.adapter = adapter;
         }
+        expect(sent).to.deep.equal([['/v1/children/synthetic-child/analysis/date-range-metadata', `Bearer ${bearer}`]]);
       });
-    });
+    }
 
     it('should handle invalid toolCalls parameter', async function() {
       try {

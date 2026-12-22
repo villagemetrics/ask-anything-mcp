@@ -14,6 +14,9 @@ export class SearchJournalsTool {
     // own execution contract would be choosing a budget, which the design keeps
     // out of model-authored search arguments.
     this.boundedExecution = apiOptions.boundedSearchExecution === true;
+    // The hosted tools give the approval's time zone (null when it has none), so daysAgo is
+    // counted from the parent's own date. The library gives nothing and keeps its own clock.
+    this.readerTimeZone = apiOptions.readerTimeZone;
     this.apiClient = new VMApiClient(apiOptions);
   }
 
@@ -108,7 +111,7 @@ export class SearchJournalsTool {
       });
       
       // Transform verbose API response to LLM decision-making format
-      const transformed = transformJournalSearchResults(response, session.selectedChildName);
+      const transformed = transformJournalSearchResults(response, session.selectedChildName, { readerTimeZone: this.readerTimeZone });
       
       logger.debug('Journal search transformed', {
         originalSize: JSON.stringify(response).length,

@@ -4,22 +4,23 @@
 // get from a real one (a timeout, a busy original, a saturated child).
 //
 // It proves what the package sends and how it reacts to an answer. It does not prove the
-// real API returns these answers: test/live/emailImportLiveApi.js does that.
+// real API returns these answers: hosted/test/live/hostedEmailImportLiveApi.js does that.
 //
-//   const fake = new FakeImportApi({ childId, village });
+//   const fake = new FakeImportApi({ childId, parentsAndGuardians });
 //   fake.install(apiClient);
 //   fake.script('add', { status: 503, data: { code: 'EMAIL_IMPORT_BUSY', saved: false } }, 'no_reply');
-//   fake.requests            // [{ route: 'check' | 'add' | 'children' | 'village', body }]
+//   fake.requests            // [{ route: 'check' | 'add' | 'children', body }]
 import * as identity from '../../src/emailImport/identity.js';
 
 export class FakeImportApi {
-  constructor({ childId, childName = 'Maya Thompson', preferredName = 'Maya', village = [], permissionVersion = 'pv-1' }) {
+  constructor({ childId, childName = 'Maya Thompson', preferredName = 'Maya', parentsAndGuardians = [], permissionVersion = 'pv-1' }) {
     this.childId = childId;
     this.children = [{ childId, fullName: childName, preferredName, nicknames: [] }];
-    this.village = village;
+    // What the API answers an import start with: the parents and guardians it chose itself.
+    this.parentsAndGuardians = parentsAndGuardians;
     this.permissionVersion = permissionVersion;
     this.requests = [];
-    this.scripts = { check: [], add: [], village: [], children: [] };
+    this.scripts = { check: [], add: [], children: [] };
     // Keys of saved originals, and the entry each attempt created.
     this.savedKeys = new Set();
     this.attempts = new Map();
@@ -66,7 +67,6 @@ export class FakeImportApi {
   routeOf(config) {
     const method = config.method.toLowerCase();
     if (method === 'get' && config.url === '/v1/children/me/all') return 'children';
-    if (method === 'get' && config.url === `/v1/children/${this.childId}/village`) return 'village';
     if (method === 'post' && config.url === `/v1/children/${this.childId}/journal/email-imports/check`) return 'check';
     if (method === 'post' && config.url === `/v1/children/${this.childId}/journal/email-imports`) return 'add';
     throw new Error(`The fake API has no route for ${method} ${config.url}`);
@@ -74,12 +74,13 @@ export class FakeImportApi {
 
   defaultAnswer(route, body) {
     if (route === 'children') return { status: 200, data: { parentChildren: this.children, caregiverChildren: [] } };
-    if (route === 'village') return { status: 200, data: { village: this.village } };
     if (route === 'check') {
       const isSaved = candidate => [candidate.exactKey, ...candidate.nearKeys].some(key => this.savedKeys.has(key));
       return { status: 200, data: {
         results: body.candidates.map(candidate => ({ status: isSaved(candidate) ? 'omit' : 'new' })),
-        permissionVersion: this.permissionVersion
+        permissionVersion: this.permissionVersion,
+        // Only the empty check that starts an import carries the addresses.
+        ...(body.candidates.length === 0 ? { parentsAndGuardians: this.parentsAndGuardians } : {})
       } };
     }
     // An addition: replay the same attempt, omit a saved original, otherwise save it.

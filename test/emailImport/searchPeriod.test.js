@@ -1,7 +1,7 @@
 // The period an email import searches and the times it reads from mail. Pure logic.
 import { expect } from 'chai';
 import {
-  computeSearchPeriod, resolveArrivalInstant, resolveProcessTimeZone, isRealTimeZone, PeriodError
+  computeSearchPeriod, resolveArrivalInstant, resolveApprovalTimeZone, isNamedTimeZone, PeriodError
 } from '../../src/emailImport/searchPeriod.js';
 
 const NEW_YORK = 'America/New_York';
@@ -101,22 +101,34 @@ describe('Email import search period', function () {
   });
 
   describe('time zone', function () {
-    it('accepts only a zone that names a real place', function () {
-      for (const zone of [NEW_YORK, 'Europe/Berlin', 'America/Indiana/Indianapolis', 'Asia/Kolkata']) expect(isRealTimeZone(zone), zone).to.equal(true);
-      for (const zone of ['UTC', 'GMT', 'Zulu', 'Etc/UTC', 'Etc/GMT+5', '+00:00', 'Not/AZone', '', undefined]) {
-        expect(isRealTimeZone(zone), String(zone)).to.equal(false);
+    it('accepts a named zone or UTC, never a bare offset or a name the runtime does not know', function () {
+      for (const zone of [NEW_YORK, 'Europe/Berlin', 'America/Indiana/Indianapolis', 'Asia/Kolkata', 'UTC', 'Etc/UTC']) {
+        expect(isNamedTimeZone(zone), zone).to.equal(true);
+      }
+      for (const zone of ['+05:00', '-0500', '+00:00', 'Mars/Olympus', 'Not/AZone', '', null, undefined, 42, `Europe/${'x'.repeat(60)}`]) {
+        expect(isNamedTimeZone(zone), String(zone)).to.equal(false);
       }
     });
 
-    it('reads the process zone and refuses a host without one, telling the parent to set TZ', function () {
+    it('takes the zone the approval carries and refuses one without a zone name, telling the parent how to fix it', function () {
+      expect(resolveApprovalTimeZone('America/Chicago')).to.equal('America/Chicago');
+      expect(resolveApprovalTimeZone('UTC')).to.equal('UTC');
+      for (const zone of ['+05:00', '', null, undefined, 'Mars/Olympus']) {
+        expect(() => resolveApprovalTimeZone(zone), String(zone)).to.throw(PeriodError,
+          /^VillageMetrics does not know which time zone you are in, so it cannot place emails on the right day\. Turn "Let Claude make changes" off and on again in AI Tool Access in the VillageMetrics app, then ask again\.$/);
+      }
+      // AC-TOOLS-02: the message sends the parent to the app, never to their device or its settings.
+      let refusal;
+      try { resolveApprovalTimeZone(null); } catch (error) { refusal = error.message; }
+      expect(refusal).to.not.match(/device|phone|computer|settings|install|update/i);
+    });
+
+    it('never reads the zone from the process', function () {
       const original = process.env.TZ;
       try {
         process.env.TZ = 'America/Chicago';
-        expect(resolveProcessTimeZone()).to.equal('America/Chicago');
-        process.env.TZ = 'UTC';
-        expect(() => resolveProcessTimeZone()).to.throw(PeriodError, /Set the TZ environment variable/);
-        process.env.TZ = 'Etc/GMT+5';
-        expect(() => resolveProcessTimeZone()).to.throw(PeriodError, /Set the TZ environment variable/);
+        expect(() => resolveApprovalTimeZone(undefined)).to.throw(PeriodError);
+        expect(resolveApprovalTimeZone(NEW_YORK)).to.equal(NEW_YORK);
       } finally {
         if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
       }

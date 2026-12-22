@@ -103,27 +103,51 @@ function getEffectiveStrategies(effectiveStrategiesScore) {
   return formatScoreLabel(label, effectiveStrategiesScore);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Today's calendar date in a named time zone, as YYYY-MM-DD, or null when it is not a zone the runtime knows. */
+function calendarDateIn(timeZone, now) {
+  if (typeof timeZone !== 'string' || !timeZone) return null;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Calculate days ago from a date string
  * @param {string} dateString - Date in YYYY-MM-DD or ISO format
+ * @param {Object} [reader]
+ * @param {string|null} [reader.timeZone] - The reader's IANA time zone: days are counted from
+ *   today's date there. Null (the zone is not known) gives null, never a guess. Left out, as
+ *   the library does, days are counted from midnight on the clock of the machine this runs on.
+ * @param {Date} [reader.now]
  * @returns {number|null} Days ago (0 for today, 1 for yesterday, etc.) or null if invalid
  */
-function calculateDaysAgo(dateString) {
+function calculateDaysAgo(dateString, { timeZone, now = new Date() } = {}) {
   if (!dateString) return null;
   
   try {
     // Extract just the date part if it's a full datetime
     const datePart = dateString.split('T')[0];
     const entryDate = new Date(datePart + 'T00:00:00.000Z');
-    const today = new Date();
-    today.setHours(0, 0, 0, 0); // Reset to midnight for accurate day calculation
+    let today;
+    if (timeZone === undefined) {
+      today = new Date(now);
+      today.setHours(0, 0, 0, 0); // Reset to midnight for accurate day calculation
+    } else {
+      const todayThere = calendarDateIn(timeZone, now);
+      if (!todayThere) return null;
+      today = new Date(todayThere + 'T00:00:00.000Z');
+    }
     
     if (isNaN(entryDate.getTime())) {
       return null; // Invalid date
     }
     
     const diffTime = today.getTime() - entryDate.getTime();
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    const diffDays = Math.floor(diffTime / DAY_MS);
     
     return Math.max(0, diffDays); // Ensure non-negative
   } catch (error) {
@@ -135,8 +159,12 @@ function calculateDaysAgo(dateString) {
 /**
  * Transform journal search results for LLM decision-making
  * Keep only essential data to help LLM decide which entries to examine further
+ *
+ *   transformJournalSearchResults(raw, 'Maya');                                        // the library: this machine's clock
+ *   transformJournalSearchResults(raw, 'Maya', { readerTimeZone: 'America/New_York' }); // the hosted tools: the approval's zone
+ *   transformJournalSearchResults(raw, 'Maya', { readerTimeZone: null });               // zone not known: daysAgo is null
  */
-export function transformJournalSearchResults(rawResults, childName) {
+export function transformJournalSearchResults(rawResults, childName, { readerTimeZone, now } = {}) {
   if (!rawResults || !rawResults.results) {
     return {
       childName,
@@ -156,7 +184,7 @@ export function transformJournalSearchResults(rawResults, childName) {
         journalEntryId: document.journalEntryId,
         date: document.date,
         ...(document.observedDate ? { observedDate: document.observedDate } : {}),
-        daysAgo: calculateDaysAgo(document.date),
+        daysAgo: calculateDaysAgo(document.date, { timeZone: readerTimeZone, now }),
         authorName: document.userName || 'Unknown',
         // Use the most relevant summary available
         summary: document.results?.shortTitle || 

@@ -5,6 +5,9 @@ import { assertForwardableEnvelope, wrapSingleProviderAttempt } from '../lib/exe
 
 const logger = createLogger('VMApiClient');
 
+/** What Claude is told when the parent's approval is no longer in force. */
+export const CONNECTION_ENDED_MESSAGE = 'This VillageMetrics connection has ended. Choose Connect again in Claude.';
+
 export class VMApiClient {
   constructor(options = {}) {
     // Auto-detect API URL based on AWS_ENV if VM_API_BASE_URL not explicitly set
@@ -15,14 +18,23 @@ export class VMApiClient {
     this.baseUrl = process.env.VM_API_BASE_URL || defaultBaseUrl;
     
     // Explicit token selection with clear precedence
-    if (options.tokenType === 'auth' || options.tokenType === 'user') {
+    if (options.tokenType === 'delegated') {
+      // The hosted tools function: a short-lived credential the API issued for this one request,
+      // sent only to the API address the function was configured with, never to a redirect.
+      //   new VMApiClient({ tokenType: 'delegated', delegatedToken, apiBaseUrl, call: { signal, deadlineEpochMs } })
+      if (!options.apiBaseUrl) throw new Error('The hosted tools need the API address they were configured with');
+      this.baseUrl = options.apiBaseUrl;
+      this.token = options.delegatedToken;
+      this.tokenType = 'delegated';
+    } else if (options.tokenType === 'auth' || options.tokenType === 'user') {
       this.token = options.authToken || process.env.VM_AUTH_TOKEN;
       this.tokenType = 'auth';
     } else if (options.tokenType === 'mcp') {
       this.token = options.mcpToken || process.env.VM_MCP_TOKEN;  
       this.tokenType = 'mcp';
     } else {
-      // Default behavior: MCP token preferred when both available
+      // Default: the credential in the environment. VM_MCP_TOKEN is VillageMetrics' own system
+      // credential, the only vm_mcp_ token the API accepts; VM_AUTH_TOKEN is a person's app sign-in.
       if (process.env.VM_MCP_TOKEN) {
         this.token = process.env.VM_MCP_TOKEN;
         this.tokenType = 'mcp';
@@ -51,10 +63,25 @@ export class VMApiClient {
       },
       timeout: 30000,  // 30 seconds for potentially slow vector searches
       // Improve connection handling for production
-      maxRedirects: 5,
+      maxRedirects: this.tokenType === 'delegated' ? 0 : 5,
       httpAgent: false, // Use global agent for connection pooling
-      httpsAgent: false // Use global agent for connection pooling
+      httpsAgent: options.httpsAgent || false // Use global agent for connection pooling
     });
+
+    // A hosted call stops with the request it belongs to: every API call carries that request's
+    // abort signal and never waits past its deadline.
+    const hostedCall = this.tokenType === 'delegated' ? options.call : undefined;
+    if (hostedCall) {
+      this.client.interceptors.request.use(config => {
+        const remaining = hostedCall.deadlineEpochMs - Date.now();
+        if (hostedCall.signal?.aborted || remaining <= 0) {
+          throw Object.assign(new Error('This request ran out of time. Try again.'), { code: 'DEADLINE_EXCEEDED' });
+        }
+        config.signal = config.signal || hostedCall.signal;
+        config.timeout = Math.max(1, Math.min(config.timeout, remaining));
+        return config;
+      });
+    }
 
     // Add request interceptor to log outgoing requests
     this.client.interceptors.request.use(
@@ -132,7 +159,10 @@ export class VMApiClient {
         logger.error('API request failed', errorDetails);
         
         // Enhance error message with HTTP details
-        if (error.response) {
+        if (error.response?.status === 401 && this.tokenType === 'delegated') {
+          // The approval ended between this request's start and this call.
+          error.message = CONNECTION_ENDED_MESSAGE;
+        } else if (error.response) {
           error.message = `API Error ${error.response.status}: ${error.response.statusText}`;
           if (error.response.data?.message) {
             error.message += ` - ${error.response.data.message}`;
@@ -395,13 +425,13 @@ export class VMApiClient {
   }
 
   /**
-   * The village rows of a child exactly as the API returns them, for callers that apply the
-   * membership rule themselves. Unlike getVillageMembers, a missing child is an error.
+   * Sets the child an approved assistant is working with (hosted tools only). Resolves with the
+   * status and body of any HTTP answer; `expectedRevision` is the selection the caller last read,
+   * or null when it read none.
    */
-  async getVillageRows(childId, { timeout, signal } = {}) {
-    const response = await this.client.get(`/v1/children/${childId}/village`, { timeout, signal });
-    if (!Array.isArray(response.data?.village)) throw new Error('The village read returned no member list');
-    return response.data.village;
+  async putAssistantSelection(childId, expectedRevision) {
+    const response = await this.client.put('/v1/assistant-connection/selection', { childId, expectedRevision }, { validateStatus: () => true });
+    return { status: response.status, data: response.data };
   }
 
   async submitProductFeedback(feedbackText, source = 'ask-anything') {

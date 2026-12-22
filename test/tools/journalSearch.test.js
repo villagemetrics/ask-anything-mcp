@@ -1,10 +1,26 @@
 import { expect } from 'chai';
-import { VMApiClient } from '../../src/clients/vmApiClient.js';
-import { SessionManager } from '../../src/session/sessionManager.js';
-import { SearchJournalsTool } from '../../src/tools/journal/searchJournals.js';
 import { transformJournalSearchResults } from '../../src/transformers/journalData.js';
+import { SearchJournalsTool } from '../../src/tools/journal/searchJournals.js';
+import { SessionManager } from '../../src/session/sessionManager.js';
 
 describe('Journal Search Tool', function() {
+  it('asks the API for the page the caller names', async function() {
+    const sessions = new SessionManager();
+    const sessionId = sessions.createSession('synthetic-user');
+    sessions.setSelectedChild(sessionId, 'synthetic-child', 'Synthetic');
+    const tool = new SearchJournalsTool(sessions, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' });
+    const sent = [];
+    tool.apiClient.client.defaults.adapter = async config => {
+      sent.push({ url: config.url, body: JSON.parse(config.data) });
+      return { status: 200, statusText: 'OK', headers: {}, config, data: { results: [], pagination: { total: 7 } } };
+    };
+
+    const answer = await tool.execute({ query: 'visual timer', limit: 5, offset: 5 }, sessions.getSession(sessionId));
+
+    expect(sent).to.deep.equal([{ url: '/v1/children/synthetic-child/journal/search', body: { q: 'visual timer', limit: 5, offset: 5 } }]);
+    expect(JSON.stringify(answer)).to.include('7');
+  });
+
   
   // Unit tests for transformer
   describe('Journal Search Results Transformer', function() {
@@ -60,6 +76,45 @@ describe('Journal Search Tool', function() {
       expect(result.results[0]).to.have.property('summary');
       expect(result.results[0]).to.have.property('matchingChunk');
       expect(result.results[0]).to.have.property('relevanceScore');
+    });
+
+    // AC-TOOLS-01: the hosted function's clock is UTC, so a day is counted from the parent's own date.
+    it('counts daysAgo from today\'s date in the reader\'s time zone, and leaves it out when the zone is not known', function() {
+      const entries = dates => ({ results: dates.map((date, index) => ({ document: { journalEntryId: `entry-${index}`, date } })) });
+      const daysAgo = (dates, options) => transformJournalSearchResults(entries(dates), 'Test Child', options).results.map(result => result.daysAgo);
+      // 8:30 in the evening of December 20 in New York is already December 21 in UTC.
+      const evening = new Date('2026-12-21T01:30:00Z');
+      const dates = ['2026-12-20', '2026-12-19', '2026-12-13T09:00:00Z', '2026-12-21'];
+      expect(daysAgo(dates, { readerTimeZone: 'America/New_York', now: evening })).to.deep.equal([0, 1, 7, 0]);
+      expect(daysAgo(dates, { readerTimeZone: 'UTC', now: evening })).to.deep.equal([1, 2, 8, 0]);
+      // East of UTC the parent's date is ahead in their morning: 8:00 on December 21 in Auckland.
+      expect(daysAgo(dates, { readerTimeZone: 'Pacific/Auckland', now: new Date('2026-12-20T19:00:00Z') })).to.deep.equal([1, 2, 8, 0]);
+      // Across the day daylight saving ends in New York (November 1, 2026), a day is still a calendar day.
+      expect(daysAgo(['2026-10-31', '2026-11-01'], { readerTimeZone: 'America/New_York', now: new Date('2026-11-02T04:30:00Z') })).to.deep.equal([1, 0]);
+      // No zone with the approval, or one the runtime does not know: no count, never a guess.
+      expect(daysAgo(dates, { readerTimeZone: null, now: evening })).to.deep.equal([null, null, null, null]);
+      expect(daysAgo(dates, { readerTimeZone: 'Mars/Olympus', now: evening })).to.deep.equal([null, null, null, null]);
+    });
+
+    it('gives the tool\'s answer the count for the zone its host supplies', async function() {
+      const answerWith = async apiOptions => {
+        const sessions = new SessionManager();
+        const sessionId = sessions.createSession('synthetic-user');
+        sessions.setSelectedChild(sessionId, 'synthetic-child', 'Synthetic');
+        const tool = new SearchJournalsTool(sessions, { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token', ...apiOptions });
+        // An entry dated today in Kiritimati (UTC+14), which is tomorrow in Honolulu and, for ten hours of the day, in UTC.
+        const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Kiritimati' }).format(new Date());
+        tool.apiClient.client.defaults.adapter = async config => ({
+          status: 200, statusText: 'OK', headers: {}, config, data: { results: [{ document: { journalEntryId: 'entry-1', date: '2020-01-01' } }, { document: { journalEntryId: 'entry-2', date } }] }
+        });
+        return (await tool.execute({ query: 'visual timer' }, sessions.getSession(sessionId))).results.map(result => result.daysAgo);
+      };
+      const [longAgo, today] = await answerWith({ readerTimeZone: 'Pacific/Kiritimati' });
+      expect(today).to.equal(0);
+      expect(longAgo).to.be.greaterThan(2000);
+      expect(await answerWith({ readerTimeZone: null })).to.deep.equal([null, null]);
+      // The library gives no zone and keeps counting from its own machine's midnight.
+      expect((await answerWith({}))[0]).to.be.a('number');
     });
 
     it('should handle null daysAgo for invalid dates', function() {
@@ -208,131 +263,6 @@ describe('Journal Search Tool', function() {
       expect(entry.momentSignificance).to.be.undefined;
       expect(entry.crisisLevel).to.be.undefined;
       expect(entry.effectiveStrategies).to.be.undefined;
-    });
-  });
-  
-  // Integration tests (real API - journal search already API-based)
-  describe('API Integration', function() {
-    this.timeout(30000);
-    let sessionManager;
-    let searchTool;
-    let sessionId;
-    let apiClient;
-    
-    before(function() {
-      if (!process.env.VM_MCP_TOKEN) {
-        throw new Error('VM_MCP_TOKEN environment variable is required for integration tests');
-      }
-      if (!process.env.VM_API_BASE_URL) {
-        throw new Error('VM_API_BASE_URL environment variable is required for integration tests');
-      }
-      
-      sessionManager = new SessionManager();
-    
-    // API configuration for tests - will use default token behavior (MCP token preferred)
-    const apiOptions = {};
-      apiClient = new VMApiClient();
-      searchTool = new SearchJournalsTool(sessionManager, apiOptions);
-    });
-
-    beforeEach(async function() {
-      // Set up session with selected child
-      const children = await apiClient.getChildren('test-user');
-      if (children.length === 0) {
-        throw new Error('No children found for this user - cannot test journal search');
-      }
-      
-      sessionId = sessionManager.createSession('test-user');
-      sessionManager.setSelectedChild(sessionId, children[0].childId, children[0].fullName);
-    });
-
-    it('should search journals and return structured results', async function() {
-      const session = sessionManager.getSession(sessionId);
-      const searchQuery = 'behavior challenges';
-      
-      const result = await searchTool.execute({ query: searchQuery }, session);
-      
-      expect(result).to.have.property('message');
-      expect(result).to.have.property('results');
-      expect(result).to.have.property('pagination');
-      expect(result).to.have.property('childName');
-      
-      // Results can be empty or have data - both are valid
-      expect(result.results).to.be.an('array');
-      expect(result.pagination).to.have.property('total');
-    });
-
-    it('should handle empty search results gracefully', async function() {
-      const session = sessionManager.getSession(sessionId);
-      const searchQuery = 'extremely unlikely search term xyz123';
-      
-      const result = await searchTool.execute({ query: searchQuery }, session);
-      
-      expect(result).to.have.property('message');
-      expect(result.results).to.be.an('array');
-      expect(result.results).to.have.length(0);
-    });
-
-    it('should require child selection', async function() {
-      // Create session without selecting a child
-      const emptySessionId = sessionManager.createSession('test-user');
-      const emptySession = sessionManager.getSession(emptySessionId);
-      
-      try {
-        await searchTool.execute({ query: 'test' }, emptySession);
-        expect.fail('Should have thrown error for no selected child');
-      } catch (error) {
-        expect(error.message).to.include('No child selected');
-      }
-    });
-
-    it('should handle pagination parameters correctly', async function() {
-      const session = sessionManager.getSession(sessionId);
-      
-      // Test with limit
-      const result = await searchTool.execute({ 
-        query: 'silly',
-        limit: 3,
-        offset: 0
-      }, session);
-      
-      expect(result.pagination).to.have.property('limit');
-      expect(result.pagination).to.have.property('total');
-      expect(result.pagination).to.have.property('offset');
-      expect(result.pagination).to.have.property('hasMore');
-      
-      // If there are results, check limit is respected
-      if (result.results.length > 0) {
-        expect(result.results.length).to.be.at.most(3);
-      }
-    });
-
-    it('should handle pagination offset correctly', async function() {
-      const session = sessionManager.getSession(sessionId);
-      
-      // Get first page
-      const firstPage = await searchTool.execute({ 
-        query: 'behavior',
-        limit: 2,
-        offset: 0
-      }, session);
-      
-      // If we have enough results for a second page, test it
-      if (firstPage.pagination.hasMore) {
-        const secondPage = await searchTool.execute({ 
-          query: 'behavior',
-          limit: 2,
-          offset: firstPage.pagination.nextOffset
-        }, session);
-        
-        expect(secondPage.pagination.offset).to.equal(firstPage.pagination.nextOffset);
-        expect(secondPage.results).to.be.an('array');
-        
-        // Results should be different (different offset)
-        if (firstPage.results.length > 0 && secondPage.results.length > 0) {
-          expect(secondPage.results[0].journalEntryId).to.not.equal(firstPage.results[0].journalEntryId);
-        }
-      }
     });
   });
 });
