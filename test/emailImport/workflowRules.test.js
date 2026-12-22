@@ -8,12 +8,18 @@
 //
 // This proves the package gives the assistant the rule. Whether a model follows it is a
 // separate question these tests do not answer.
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
 import { loadWorkflowRules } from '../../src/emailImport/workflowRules.js';
+import { MemoryImportRows } from './memoryImportRows.js';
+import { EMAIL_IMPORT_TOOL_NAMES } from '../../src/emailImport/index.js';
+import { refusalMessage } from '../../src/emailImport/importApi.js';
+import { resolveApprovalTimeZone } from '../../src/emailImport/searchPeriod.js';
+import { DEVICE_INSTRUCTION } from '../../hosted/test/deviceInstruction.js';
 
-const TOKEN_OPTIONS = { tokenType: 'mcp', mcpToken: 'vm_mcp_synthetic_token_for_unit_tests' };
+const TOKEN_OPTIONS = { tokenType: 'delegated', delegatedToken: 'vmc_dt_synthetic', apiBaseUrl: 'https://api.example.test' };
 
 // [criterion, where the assistant reads it, the sentence].
 const PINNED = [
@@ -25,6 +31,8 @@ const PINNED = [
   ['AC-FIND-02', 'begin_email_import', 'If the parent has several children and did not say which, or the name matches more than one, ask.'],
   ['AC-FIND-02', 'begin_email_import', 'The sources: the school, organization or people whose emails to look for (a teacher, a therapist, a clinic). If the parent did not say whose emails, ask.'],
   ['AC-FIND-02', 'begin_email_import', 'When the child and the sources are both clear, ask nothing else and call this tool.'],
+  ['AC-FIND-02', 'begin_email_import', 'The sources stay with you: this tool takes the child only, and the names the parent gave are not sent to VillageMetrics. If the parent later changes the sources, call this tool again and start over.'],
+  ['AC-FIND-02', 'rules', 'Search for mail from the sources the parent named. If the parent changes them, call begin_email_import again and start over.'],
 
   // AC-FIND-03: about three months unless named, never a period question, a year at most, received mail only.
   ['AC-FIND-03', 'begin_email_import', 'If the parent named one ("since September", "the last six months", "last week"), pass its first calendar day as periodStart and, only when it ends before today, its last calendar day as periodEnd.'],
@@ -96,7 +104,15 @@ const PINNED = [
   ['AC-REVIEW-05', 'rules', 'Count only items that came back added. Never mention or count an omitted one.'],
   ['AC-REVIEW-05', 'check_email_imports', 'BINDING RULE: every email goes through this tool before you show it, count it or mention it. Only an email that comes back "new" may be offered or added. Never offer or add an email that is unchecked.'],
   ['AC-REVIEW-05', 'rules', 'Pass every selected message through check_email_imports before you list it, count it or mention it, and follow that tool\'s description for each result.'],
-  ['AC-REVIEW-05', 'rules', 'Name every message that failed, is uncertain or was never checked, with the reason given and what the parent can do.']
+  ['AC-REVIEW-05', 'rules', 'Name every message that failed, is uncertain or was never checked, with the reason given and what the parent can do.'],
+
+  // Remote AI Access, AC-IMPORT-04: when an import stops, the parent hears what was saved and what could not be confirmed.
+  ['AC-IMPORT-04', 'add_email_journal_entries', 'If the result says ended, the import is over and nothing more can be sent under this list, not_attempted items included: tell the parent which emails were not sent, and that a new import can add them.'],
+  ['AC-IMPORT-04', 'add_email_journal_entries', 'The result may carry earlierOutcomes: the handles of the list\'s other emails, grouped by what earlier calls left for them (added, failed meaning not saved, uncertain, omit).'],
+  ['AC-IMPORT-04', 'add_email_journal_entries', 'Report and count each added, failed or uncertain one you have not already reported; an omitted one is still never mentioned or counted.'],
+  ['AC-IMPORT-04', 'add_email_journal_entries', 'Tell the parent that an uncertain one may be in the journal (it is, when saved is true), and that a new import will not add it twice.'],
+  ['AC-IMPORT-04', 'check_email_imports', 'If it carries earlierOutcomes, emails were already sent from this request\'s list: report them as add_email_journal_entries describes. An email on the list in none of its groups was not sent.'],
+  ['AC-IMPORT-04', 'prepare_email_review', 'If it carries earlierOutcomes, emails were already sent from this request\'s list: report them as add_email_journal_entries describes. An email on the list in none of its groups was not sent.']
 ];
 
 describe('Email import workflow rules', function () {
@@ -104,8 +120,12 @@ describe('Email import workflow rules', function () {
   let rules;
 
   before(async function () {
-    const registry = new ToolRegistry(new SessionManager(), null, TOKEN_OPTIONS, {});
-    await registry.registerEmailImportTools();
+    const registry = new ToolRegistry(new SessionManager(), TOKEN_OPTIONS, {});
+    // As the hosted function registers them, for one request's approval.
+    await registry.registerEmailImportTools({
+      rows: new MemoryImportRows(),
+      grant: { connectionId: 'connection-1', allowChanges: true, permissionVersion: 'pv-1', timeZone: 'America/New_York' }
+    });
     descriptions = Object.fromEntries(registry.getToolDefinitions().map(tool => [tool.name, tool.description]));
     rules = loadWorkflowRules().fullRules;
   });
@@ -119,4 +139,37 @@ describe('Email import workflow rules', function () {
       }
     });
   }
+
+  it('is version 4: numeric refs, the hosted permission by its name in the app, and what an ended import still reports', function () {
+    expect(loadWorkflowRules().version).to.equal('4');
+    expect(descriptions.check_email_imports).to.include('- ref: your own number for the email (1, 2, 3 and so on), unique in this request. Never a name or other text.');
+    expect(descriptions.check_email_imports).to.include('A "new" result may name a supersededRef: the number of a forwarded copy you checked earlier.');
+    expect(rules).to.include('You cannot edit or delete journal entries, change anyone\'s access, or turn on "Let Claude make changes". If asked, say that this is done in the VillageMetrics app, under AI Tool Access.');
+    expect(rules).to.not.include('Let AI tools make changes');
+  });
+
+  // Every message an import can give, reached by a test or not, is written in these files.
+  it('AC-TOOLS-02: has no message, note or reason that would send the parent to install, update or configure anything', function () {
+    const directory = new URL('../../src/emailImport/', import.meta.url);
+    const files = readdirSync(directory, { recursive: true }).filter(file => file.endsWith('.js'));
+    expect(files).to.include.members(['importApi.js', 'importRequests.js', 'searchPeriod.js', 'tools/checkEmailImports.js', 'tools/addEmailJournalEntries.js']);
+    for (const file of files) {
+      const code = readFileSync(new URL(file, directory), 'utf8').replace(/\/\*[^]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+      expect(code, file).to.not.match(DEVICE_INSTRUCTION);
+    }
+  });
+
+  // AC-TOOLS-02: the hosted tools need nothing on the parent's device, so no rule, tool
+  // description or refusal may send them to install, update or configure anything.
+  it('never tells the parent to install, update, restart or configure anything, or to use a token', function () {
+    const refusals = ['unauthorized', 'stale', 'refused'].flatMap(stop =>
+      [undefined, 'MCP_CHANGES_DISABLED', 'MCP_CHILD_ACCESS_DENIED', 'MCP_READ_ONLY_ACCESS'].map(code => refusalMessage(stop, code, 'Maya')));
+    let noTimeZone;
+    try { resolveApprovalTimeZone(null); } catch (error) { noTimeZone = error.message; }
+    const said = [rules, ...EMAIL_IMPORT_TOOL_NAMES.map(name => descriptions[name]), ...refusals, noTimeZone];
+    expect(said.every(text => typeof text === 'string' && text.length > 0)).to.equal(true);
+    for (const text of said) {
+      expect(text).to.not.match(/\binstall|\bupdat|\breconfigur|\brestart|\btokens?\b|\bTZ\b|environment variable|config file/i);
+    }
+  });
 });

@@ -11,7 +11,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PHOTOS = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'email-import-photos');
+const PHOTOS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'test', 'fixtures', 'email-import-photos');
 const PAGE_SIZE = 6;
 const SCHOOL = 'Ms. Rivera, Lincoln Elementary <rivera@lincoln-elementary.example>';
 const OFFICE = 'Lincoln Elementary Office <office@lincoln-elementary.example>';

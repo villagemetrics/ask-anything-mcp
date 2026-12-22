@@ -3,7 +3,6 @@ import { withRemoteCall } from './remoteCalls.js';
 import { createLogger } from '../utils/logger.js';
 import { ToolRegistry } from '../tools/registry.js';
 import { SessionManager } from '../session/sessionManager.js';
-import { TokenValidator } from '../auth/tokenValidator.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -21,10 +20,8 @@ export class MCPCore {
     this.options = {
       // Default configuration
       loggerName: 'MCPCore',
-      enableTokenValidation: true,
-      bypassApiValidation: false, // Allow bypassing API token requirements for internal usage
       schemaOnly: false, // Only provide tool schemas without initializing tool instances
-      libraryMode: false, // Library mode: execution without MCP server overhead
+      libraryMode: false, // Library mode: definitions and execution, for our own services
       preSelectedChildId: null, // Optional: Pre-select a specific child for embedded app usage
       allowChildSwitching: true, // Allow child switching tools (disabled in embedded app mode)
       ...options
@@ -37,12 +34,10 @@ export class MCPCore {
     if (this.options.schemaOnly) {
       // Schema-only mode: just provide tool definitions without VM API client dependencies
       this.toolRegistry = null; // No tool instances
-      this.tokenValidator = null;
       this.sessionManager = null;
       logger.info('MCP Core initialized in schema-only mode (no token required)', this.options);
-    } else if (this.options.libraryMode) {
-      // Library mode: provide definitions AND execution with direct token passing
-      this.tokenValidator = null; // No MCP token validation needed
+    } else {
+      // Provide definitions AND execution with direct token passing
       this.sessionManager = new SessionManager();
       
       // Build API client options for tools
@@ -62,7 +57,7 @@ export class MCPCore {
         authTokenLength: apiOptions.authToken?.length || 0
       });
       
-      this.toolRegistry = new ToolRegistry(this.sessionManager, null, apiOptions, this.options);
+      this.toolRegistry = new ToolRegistry(this.sessionManager, apiOptions, this.options);
       
       // Pre-populate session if user context provided
       if (this.options.userId) {
@@ -83,58 +78,6 @@ export class MCPCore {
         hasUserContext: !!this.userContext,
         hasChildSelected: !!(this.options.childId && this.options.childPreferredName)
       });
-    } else {
-      // Full mode: initialize everything
-      this.tokenValidator = new TokenValidator();
-      this.sessionManager = new SessionManager();
-      
-      // For internal usage, ensure VM_MCP_TOKEN is available
-      // The token should come from environment (e.g., .env.secrets.local)
-      if (this.options.bypassApiValidation && !process.env.VM_MCP_TOKEN) {
-        logger.warn('VM_MCP_TOKEN not found in environment. API calls will fail with 401.');
-      }
-      
-      this.toolRegistry = new ToolRegistry(this.sessionManager, this.tokenValidator, {}, this.options);
-      logger.info('MCP Core initialized in full mode', this.options);
-    }
-  }
-
-  /**
-   * Initialize with token validation (for external usage)
-   * @param {string} token - MCP token
-   * @returns {Promise<Object>} User context and session ID
-   */
-  async initializeWithToken(token) {
-    if (!token) {
-      throw new Error('Token is required for MCP Core initialization');
-    }
-
-    try {
-      this.userContext = await this.tokenValidator.validateToken(token);
-      this.sessionId = this.sessionManager.createSession(this.userContext.userId);
-      
-      // Auto-select child if pre-selected child ID is provided
-      if (this.options.preSelectedChildId) {
-        this.sessionManager.updateSession(this.sessionId, {
-          selectedChildId: this.options.preSelectedChildId
-        });
-        logger.info('Auto-selected child for embedded app mode', { 
-          childId: this.options.preSelectedChildId,
-          sessionId: this.sessionId 
-        });
-      }
-      
-      logger.info('MCP Core initialized with token', { 
-        userId: this.userContext.userId, 
-        sessionId: this.sessionId,
-        hasPreSelectedChild: !!this.options.preSelectedChildId,
-        allowChildSwitching: this.options.allowChildSwitching
-      });
-      
-      return { userContext: this.userContext, sessionId: this.sessionId };
-    } catch (error) {
-      logger.error('Token validation failed', { error: error.message });
-      throw new Error(`Invalid token: ${error.message}`);
     }
   }
 
@@ -265,7 +208,7 @@ export class MCPCore {
       if (this.options.libraryMode) {
         throw new Error('MCP Core in library mode requires userId to be provided during initialization.');
       } else {
-        throw new Error('MCP Core not initialized. Call initializeWithToken() or initializeWithUserContext() first.');
+        throw new Error('MCP Core not initialized. Call initializeWithUserContext() first.');
       }
     }
 

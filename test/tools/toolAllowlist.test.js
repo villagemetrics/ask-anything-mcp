@@ -8,11 +8,11 @@ describe('Closed MCP tool allowlist', () => {
   const options = { tokenType: 'mcp', mcpToken: 'synthetic-unused-token' };
   it('omits excluded instances before construction and rejects direct dispatch', async () => {
     const sessions = new SessionManager();
-    const registry = new ToolRegistry(sessions, null, options, { allowedTools: allowed, allowChildSwitching: false });
+    const registry = new ToolRegistry(sessions, options, { allowedTools: allowed, allowChildSwitching: false });
     assert.deepEqual(registry.getToolDefinitions().map(t => t.name).sort(), [...allowed].sort());
     for (const name of ['listChildren','selectChild','getMedicationAnalysis','submitProductFeedback']) assert.equal(registry.toolInstances[name], undefined);
     await assert.rejects(registry.executeTool('get_medication_analysis', {}, 'unused'), e => e.code === 'TOOL_NOT_ALLOWED');
-    const all = new ToolRegistry(sessions, null, options);
+    const all = new ToolRegistry(sessions, options);
     for (const tool of Object.values(all.toolInstances)) {
       if (allowed.includes(tool.constructor.definition.name)) continue;
       tool.allowedTools = Object.freeze(allowed);
@@ -37,7 +37,7 @@ describe('Closed MCP tool allowlist', () => {
     const schemas = await new MCPCore({ schemaOnly: true, allowedTools: allowed }).getAvailableTools();
     const core = new MCPCore({ ...options, libraryMode: true, userId: 'synthetic-execution', childId: 'synthetic-child', childPreferredName: 'Synthetic', allowedTools: allowed, allowChildSwitching: false });
     assert.deepEqual(schemas.map(t => t.name).sort(), core.getAvailableTools().map(t => t.name).sort());
-    assert.equal(new ToolRegistry(new SessionManager(), null, {}, { allowedTools: [] }).getToolDefinitions().length, 0);
+    assert.equal(new ToolRegistry(new SessionManager(), {}, { allowedTools: [] }).getToolDefinitions().length, 0);
     assert.throws(() => new MCPCore({ schemaOnly: true, allowedTools: null }), /allowedTools/);
   });
 });

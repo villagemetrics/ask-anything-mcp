@@ -1,9 +1,9 @@
 /**
  * The period one email import searches, and the times it reads from mail. Pure logic, no
  * network. Every calendar rule here runs in the importer's own IANA time zone, which the
- * MCP process reads from the computer it runs on.
+ * VillageMetrics app records with the approval from the parent's device.
  *
- *   const timeZone = resolveProcessTimeZone();                 // throws when the host has no real zone
+ *   const timeZone = resolveApprovalTimeZone(grant.timeZone);  // throws when the approval has no zone name
  *   const period = computeSearchPeriod({ requestInstant: new Date(), timeZone });            // last three months
  *   const named = computeSearchPeriod({ requestInstant, timeZone, periodStart: '2026-06-01', periodEnd: '2026-08-31' });
  *   //   -> { receivedFrom, receivedThrough, gmailSearchTerm, periodShortened }
@@ -11,8 +11,8 @@
  *   const arrived = resolveArrivalInstant('2026-12-01T15:04:31Z');                           // mailbox arrival
  *   const sent = resolveArrivalInstant('2026-12-01T10:04', { timeZone, allowLocal: true });  // forwarded block, no zone
  *
- * Instants are whole seconds. A time zone with no real location (UTC, Etc/*) is refused,
- * because it marks a host with no configured zone and would put entries on the wrong day.
+ * Instants are whole seconds. A bare offset is refused: only a zone name says which day an
+ * email arrived on across a daylight-saving change.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -39,23 +39,21 @@ function canonicalZone(timeZone) {
   }
 }
 
-/** True for a zone that names a real place: not UTC, GMT, Zulu, any Etc/* zone or a bare offset such as +00:00. */
-export function isRealTimeZone(timeZone) {
-  if (typeof timeZone !== 'string' || !timeZone) return false;
-  const resolved = canonicalZone(timeZone);
-  return !!resolved && resolved !== 'UTC' && !resolved.startsWith('Etc/') && !/^[+-]/.test(resolved);
+/** True for a zone an approval may carry: a named IANA zone or UTC, never a bare offset such as +05:00. */
+export function isNamedTimeZone(timeZone) {
+  return typeof timeZone === 'string' && timeZone.length <= 64 && /^[A-Za-z]/.test(timeZone) && canonicalZone(timeZone) !== null;
 }
 
 /**
- * The time zone of the computer this process runs on (or its TZ setting). Throws when there
- * is none: the import never guesses a zone and never takes one from the assistant.
+ * The importer's time zone: the one the VillageMetrics app reported from the parent's device
+ * when "Let Claude make changes" was turned on, kept with the approval. UTC is taken when the
+ * device reported it. Throws when the approval has none or it is not a zone name: the import
+ * never guesses a zone and never takes one from the assistant.
  */
-export function resolveProcessTimeZone() {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (!isRealTimeZone(timeZone)) {
-    throw new PeriodError('VillageMetrics cannot tell which time zone this computer is in, so it cannot place emails on the ' +
-      'right day. Set the TZ environment variable to your time zone (for example America/New_York) in this MCP server\'s ' +
-      'configuration, restart the AI tool and ask again.');
+export function resolveApprovalTimeZone(timeZone) {
+  if (!isNamedTimeZone(timeZone)) {
+    throw new PeriodError('VillageMetrics does not know which time zone you are in, so it cannot place emails on the right day. ' +
+      'Turn "Let Claude make changes" off and on again in AI Tool Access in the VillageMetrics app, then ask again.');
   }
   return timeZone;
 }

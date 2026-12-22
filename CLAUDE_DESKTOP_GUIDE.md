@@ -1,6 +1,8 @@
-# VillageMetrics MCP for Claude Desktop
+# VillageMetrics in Claude
 
-This Model Context Protocol (MCP) server provides access to VillageMetrics behavioral tracking data for families with children who have behavioral challenges.
+VillageMetrics gives Claude access to a family's behavioral tracking data, on the web, the desktop or a phone.
+
+To connect, add `https://connect.villagemetrics.com/mcp` in Claude, sign in to VillageMetrics and approve. There is no program to install, no token and no configuration file. See [QUICK_START.md](QUICK_START.md).
 
 ## What is VillageMetrics?
 
@@ -11,9 +13,9 @@ VillageMetrics transforms daily voice journal entries into actionable behavioral
 - Correlate factors like activities, medications, and environmental conditions with behavioral outcomes
 - Generate insights and recommendations
 
-## Using This MCP
+## Using VillageMetrics in Claude
 
-This MCP gives Claude access to query and analyze all of this behavioral data to help families understand patterns, track progress, and make data-driven decisions about care strategies.
+The connection gives Claude access to query and analyze all of this behavioral data to help families understand patterns, track progress, and make data-driven decisions about care strategies.
 
 ### Key Concepts
 

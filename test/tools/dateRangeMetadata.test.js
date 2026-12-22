@@ -1,6 +1,5 @@
 import { expect } from 'chai';
 import { transformDateRangeMetadata } from '../../src/transformers/dateRangeData.js';
-import { VMApiClient } from '../../src/clients/vmApiClient.js';
 
 describe('Date Range Metadata Tool', function() {
   
@@ -53,42 +52,6 @@ describe('Date Range Metadata Tool', function() {
       const result = transformDateRangeMetadata(mockApiData, 'Test Child');
       
       expect(result.dataFreshness).to.equal('6 days behind');
-    });
-  });
-
-  // Integration tests (real API)
-  describe('API Integration', function() {
-    this.timeout(30000);
-    
-    before(function() {
-      if (!process.env.VM_MCP_TOKEN) {
-        throw new Error('VM_MCP_TOKEN environment variable is required for integration tests');
-      }
-      if (!process.env.VM_API_BASE_URL) {
-        throw new Error('VM_API_BASE_URL environment variable is required for integration tests');
-      }
-    });
-
-    it('should retrieve real date range metadata', async function() {
-      const apiClient = new VMApiClient();
-      const children = await apiClient.getChildren('test-user');
-      
-      if (children.length === 0) {
-        throw new Error('No children found for this user - cannot test date range metadata');
-      }
-      
-      const testChildId = children[0].childId;
-      const metadata = await apiClient.getDateRangeMetadata(testChildId);
-      
-      if (metadata) {
-        expect(metadata).to.have.property('recentDailyActivity');
-        expect(metadata).to.have.property('dateRanges');
-        
-        // Test the transformation with real data
-        const transformed = transformDateRangeMetadata(metadata, children[0].preferredName);
-        expect(transformed.hasData).to.be.true;
-        expect(transformed).to.have.property('availablePeriods');
-      }
     });
   });
 });
