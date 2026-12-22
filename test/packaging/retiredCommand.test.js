@@ -23,7 +23,7 @@ describe('The package command', function () {
       // An assistant's host reads answers from standard output: nothing answers it.
       expect(run.stdout).to.equal('');
       expect(run.stderr).to.include('https://connect.villagemetrics.com/mcp').and.include('Settings, then AI Tool Access');
-      expect(run.stderr).to.include('sign in').and.include('choose Allow').and.include('nothing to install');
+      expect(run.stderr).to.include('sign in').and.include('tick the box to consent, and choose Allow').and.include('nothing to install');
       expect(run.stderr).to.not.match(/npx|npm|restart|generate|VM_MCP_TOKEN|vm_mcp_/i);
       // It speaks of a program, a token or a configuration file only to say there is none now.
       const denials = ['the token this setup used no longer works', 'There is nothing to install, and no token or configuration file.'];
@@ -42,7 +42,7 @@ describe('The package command', function () {
       without: ['There is nothing to install, and no token or configuration file.', /\n## Usage Modes\n[^]*$/]
     },
     'QUICK_START.md': {
-      steps: ['add a custom connector with this address', ADDRESS, 'Choose **Connect**', 'Enter the email address you use for VillageMetrics, then the code we send you', 'choose **Allow**'],
+      steps: ['add a custom connector with this address', ADDRESS, 'Choose **Connect**', 'Enter the email address you use for VillageMetrics, then the code we send you', 'tick the box to consent, and choose **Allow**'],
       without: ['There is no program to install, no token to create and no configuration file to edit.', /\n## If you set this up before\n[^]*$/]
     },
     'CLAUDE_DESKTOP_GUIDE.md': {
