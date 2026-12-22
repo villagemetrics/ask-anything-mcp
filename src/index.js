@@ -8,7 +8,7 @@ To connect Claude to VillageMetrics now:
      https://connect.villagemetrics.com/mcp
      The VillageMetrics app shows the same address under Settings, then AI Tool Access.
   2. Choose Connect, and sign in with the email address you use for VillageMetrics.
-  3. Read what Claude will be able to see, and choose Allow.
+  3. Read what Claude will be able to see, tick the box to consent, and choose Allow.
 
 There is nothing to install, and no token or configuration file. You can remove this server from Claude's settings.
 `);

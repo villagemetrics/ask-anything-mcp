@@ -10,7 +10,7 @@ You connect Claude by adding one address in Claude, signing in, and approving. T
 
    The VillageMetrics app shows the same address, with a button to copy it, under **Settings** → **AI Tool Access**.
 2. Choose **Connect**. A VillageMetrics page opens in your browser. Enter the email address you use for VillageMetrics, then the code we send you.
-3. Read what Claude will be able to see. Tick **Let Claude make changes** only if you want Claude to add emails to a journal as well as read. Then choose **Allow**.
+3. Read what Claude will be able to see. Tick **Let Claude make changes** only if you want Claude to add emails to a journal as well as read. Then tick the box to consent, and choose **Allow**.
 
 Then ask Claude something: "What's been happening with Maya this week?"
 
