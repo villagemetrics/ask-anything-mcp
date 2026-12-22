@@ -5,7 +5,7 @@ name: Tool State Storage Infrastructure
 # inline because this repository is public and cannot call the private
 # org-reusable-workflows; they mirror its terraform-infrastructure.yml: plan and apply to
 # dev on develop and feature/remote-ai-access, to prod on main.
-# Push only: no pull_request trigger, so fork code never runs with these secrets.
+# Push only: no pull_request trigger, so fork code never runs with this access.
 on:
   push:
     branches:
@@ -29,6 +29,9 @@ jobs:
   terraform-dev:
     if: github.repository == 'villagemetrics/ask-anything-mcp' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # signs in to AWS without a stored key
     timeout-minutes: 30
     concurrency:
       group: tool-state-storage-dev
@@ -48,8 +51,7 @@ jobs:
       - name: Set up AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_DEV }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_DEV }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID_DEV }}:role/cicd-ask-anything-mcp-role
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Confirm development account
@@ -100,6 +102,9 @@ jobs:
   terraform-prod:
     if: github.repository == 'villagemetrics/ask-anything-mcp' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # signs in to AWS without a stored key
     timeout-minutes: 30
     concurrency:
       group: tool-state-storage-prod
@@ -119,8 +124,7 @@ jobs:
       - name: Set up AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_PROD }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_PROD }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID_PROD }}:role/cicd-ask-anything-mcp-role
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Confirm production account
