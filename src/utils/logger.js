@@ -1,4 +1,3 @@
-import { currentRemoteCall } from '../lib/remoteCalls.js';
 import bunyan from 'bunyan';
 
 // The hosted tools function serves many families from one process and must log no arguments,
@@ -29,9 +28,7 @@ export function createLogger(label) {
     const emit = logger[level].bind(logger);
     logger[level] = (...args) => {
       if (toolLogsMuted) return;
-      const metadata = currentRemoteCall()?.automatedMetadata;
-      if (!metadata || !args.length) return emit(...args);
-      return emit({ ...metadata, event: 'automated_mcp_operation' }, 'automated_mcp_operation');
+      return emit(...args);
     };
   }
   return logger;

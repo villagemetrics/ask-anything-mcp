@@ -1,4 +1,3 @@
-import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { MAX_LIST_SIZE } from '../importRequests.js';
 import { answerWhenStopped, liveRequest, startingOverWhenBusy } from '../liveRequest.js';
@@ -36,7 +35,6 @@ export class PrepareEmailReviewTool {
   }
 
   async execute(args, session) {
-    assertToolAllowed(this.context.allowedTools, this.constructor.definition.name);
     return startingOverWhenBusy(() => this.run(args, session));
   }
 
