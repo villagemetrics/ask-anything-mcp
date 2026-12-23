@@ -96,14 +96,14 @@ describe('Medication tools', function () {
     it('give each dose by time of day, and label those planned and ended', async () => {
       const { medicationHistory, message } = await ask('get_medication_analysis', month, { medications: [
         entry('Clonidine', { pm: mg(0.05) }, '2025-11-22', '2026-04-05'), entry('Clonidine', { pm: mg(0.1) }, '2026-04-06', '2026-12-31'),
-        entry('Clonidine', { pm: mg(0.2) }, '2027-01-01'), entry('Fluoxetine', { am: mg(5) }, '2026-02-09', '2026-05-17')
+        entry('Clonidine', { pm: mg(0.2) }, '2027-01-01'), entry('Fluoxetine', { am: mg(5), midday: mg(2.5) }, '2026-02-09', '2026-05-17')
       ] });
       expect(message).to.include('Found 1 current medications but no analysis data available');
       const byTime = dosages => ({ morning: null, midday: null, evening: null, ...dosages });
       expect(medicationHistory).to.deep.equal([
         { name: 'Clonidine', status: 'Planned, not started yet', startDate: '1/1/2027', endDate: null, durationDays: null, dosages: byTime({ evening: mg(0.2) }) },
         { name: 'Clonidine', status: 'Currently taking', startDate: '4/6/2026', endDate: '12/31/2026', durationDays: 260, dosages: byTime({ evening: mg(0.1) }) },
-        { name: 'Fluoxetine', status: 'Ended', startDate: '2/9/2026', endDate: '5/17/2026', durationDays: 98, dosages: byTime({ morning: mg(5) }) },
+        { name: 'Fluoxetine', status: 'Ended', startDate: '2/9/2026', endDate: '5/17/2026', durationDays: 98, dosages: byTime({ morning: mg(5), midday: mg(2.5) }) },
         { name: 'Clonidine', status: 'Ended', startDate: '11/22/2025', endDate: '4/5/2026', durationDays: 135, dosages: byTime({ evening: mg(0.05) }) }
       ]);
     });
