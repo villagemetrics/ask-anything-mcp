@@ -17,7 +17,6 @@
  */
 
 import { VMApiClient } from '../clients/vmApiClient.js';
-import { normalizeAllowedTools } from '../lib/toolAccess.js';
 import { EmailImportApi, CallBudget } from './importApi.js';
 import { ImportRequests } from './importRequests.js';
 import { resolveApprovalTimeZone } from './searchPeriod.js';
@@ -35,7 +34,7 @@ export const EMAIL_IMPORT_TOOL_NAMES = Object.freeze(['begin_email_import', 'che
 
 /**
  * @param {SessionManager} sessionManager
- * @param {Object} apiOptions - credential options for VMApiClient, and the closed tool list if any
+ * @param {Object} apiOptions - credential options for VMApiClient
  * @param {Object} environment
  * @param {Object} environment.rows - where import requests are stored (importRequests.js)
  * @param {Object} environment.grant - this request's approval: connectionId, allowChanges,
@@ -53,7 +52,6 @@ export function createEmailImportTools(sessionManager, apiOptions = {}, environm
     api: new EmailImportApi(apiClient, { sleep: environment.sleep, random: environment.random }),
     requests: new ImportRequests({ rows, connectionId: grant.connectionId, now }),
     grant,
-    allowedTools: normalizeAllowedTools(apiOptions.allowedTools),
     now,
     resolveTimeZone: () => resolveApprovalTimeZone(grant.timeZone),
     /** The 45 seconds one tool call has, from when the server received it. */

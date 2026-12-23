@@ -61,8 +61,8 @@ The tools hold no credential of their own. Each host passes one to `VMApiClient`
 | `tokenType` | Who uses it | What it is |
 |---|---|---|
 | `delegated` | The hosted function | A credential the API issues for one request of an assistant a parent approved. It lasts at most 60 seconds. |
-| `auth` | ask-anything-engine, for Ask Anything | The person's own app sign-in |
-| `mcp` | Our automated insights | VillageMetrics' system credential, the only `vm_mcp_` token the API accepts |
+| `auth` | ask-anything-engine, for Ask Anything | The person's own app sign-in. The weekly report sends VillageMetrics' system credential this way, and the API recognizes it by its `vm_mcp_` prefix. |
+| `mcp` | No service sends this token type today | VillageMetrics' system credential, the only `vm_mcp_` token the API accepts |
 
 How a parent connects Claude, and how the hosted function gets its credential, is designed in the `product` repository: `docs/prds/remote-ai-access/technical-design.md`.
 

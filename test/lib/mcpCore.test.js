@@ -122,7 +122,7 @@ describe('MCPCore Library', function() {
       }
     });
 
-    // The two credentials the Ask Anything engine and proactive insights pass (AC-RETIRE-04).
+    // The two credentials library mode accepts (AC-RETIRE-04).
     for (const [credential, bearer] of [
       [{ tokenType: 'auth', authToken: 'synthetic-app-sign-in' }, 'synthetic-app-sign-in'],
       [CREDENTIAL, CREDENTIAL.mcpToken]
@@ -145,6 +145,15 @@ describe('MCPCore Library', function() {
         expect(sent).to.deep.equal([['/v1/children/synthetic-child/analysis/date-range-metadata', `Bearer ${bearer}`]]);
       });
     }
+
+    it('should offer the same tools in schema-only mode as in library mode for one child', async function() {
+      const schemas = await new MCPCore({ schemaOnly: true, allowChildSwitching: false }).getAvailableTools();
+      const core = new MCPCore({ ...CREDENTIAL, libraryMode: true, preSelectedChildId: 'synthetic-child', allowChildSwitching: false });
+      core.initializeWithUserContext({ userId: 'test-user-123' });
+      const names = tools => tools.map(tool => tool.name).sort();
+      expect(names(schemas)).to.deep.equal(names(core.getAvailableTools()));
+      core.cleanup();
+    });
 
     it('should handle invalid toolCalls parameter', async function() {
       try {

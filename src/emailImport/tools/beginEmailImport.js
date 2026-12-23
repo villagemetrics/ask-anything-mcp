@@ -1,4 +1,3 @@
-import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { normalizeSenderAddress } from '../identity.js';
 import { refusalMessage } from '../importApi.js';
@@ -44,7 +43,6 @@ export class BeginEmailImportTool {
 
   async execute(args, session, call) {
     const { context } = this;
-    assertToolAllowed(context.allowedTools, this.constructor.definition.name);
     const { childId, reviewMode, periodStart, periodEnd } = this.validated(args || {});
     // Decided from this request's approval before anything else, so a missing zone is never
     // blamed when the permission itself is off.
