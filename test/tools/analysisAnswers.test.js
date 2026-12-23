@@ -31,9 +31,9 @@ const busyYear = {
   analysisMeta: { dateRange: { startDate: '2025-12-21', endDate: '2026-12-20' } },
   analysisData: {
     journalStats: { totalEntries: 1000 },
-    keyMoments: [0, 1].map(index => ({ id: id(index), date: dateOf(index), title: `Key moment ${index}`, summary: SUMMARY, behaviorScore: 3.4, keyMomentScore: 0.9, fullName: 'Ruth Thompson' })),
+    keyMoments: [0, 1].map(index => ({ id: id(index), date: dateOf(index), title: `Key moment ${index}`, summary: `Key ${index} ${SUMMARY}`, behaviorScore: 3.4, keyMomentScore: 0.9, fullName: 'Ruth Thompson' })),
     journalEntries: Array.from({ length: 1000 }, (_, index) => ({ journalEntryId: id(index), date: dateOf(index), fullName: 'Ruth Thompson', results: {
-      shortTitle: TITLE, summary: SUMMARY, inferredBehaviorScores: { overall: 3.4 }, keyMomentScore: 0.75, heartfeltScore: 0.81, funnyStoryScore: 0.81,
+      shortTitle: `${TITLE} ${index}`, summary: `${index} ${SUMMARY}`, inferredBehaviorScores: { overall: 3.4 }, keyMomentScore: 0.75, heartfeltScore: 0.81, funnyStoryScore: 0.81,
       cutenessScore: 0.81, turnaroundScore: 0.81, effectiveStrategiesScore: 0.81, crazyStoryScore: 0.81
     } })),
     hashtagsByType: [{ type: 'Activity', hashtags: Array.from({ length: 1000 }, (_, index) => ({ tag: `ActivityNumber${index}`, occurrences: Math.max(1, 300 - index), averageBehaviorScore: 3.1, percentageImpact: 4 })) }],
@@ -49,7 +49,7 @@ describe('Analysis answers', function () {
     const { answer: first } = await ask('list_notable_journal_entries', YEAR, busyYear);
     expect(first).to.include({ totalNotableEntries: 1000, showing: 20, hasMore: true, nextOffset: 20 });
     // Two key moments of one day are two entries, each with its key moment's title and all its badges
-    expect(first.notableEntries.slice(0, 3).map(({ journalEntryId, title }) => [journalEntryId, title])).to.deep.equal([[id(0), 'Key moment 0'], [id(1), 'Key moment 1'], [id(2), TITLE]]);
+    expect(first.notableEntries.slice(0, 3).map(({ journalEntryId, title, summary }) => [journalEntryId, title, summary])).to.deep.equal([[id(0), 'Key moment 0', `Key 0 ${SUMMARY}`], [id(1), 'Key moment 1', `Key 1 ${SUMMARY}`], [id(2), `${TITLE} 2`, `2 ${SUMMARY}`]]);
     expect(first.notableEntries[0].badges).to.include({ keyMoment: 0.75, heartfelt: 0.81 });
 
     const seen = [];
@@ -57,6 +57,8 @@ describe('Analysis answers', function () {
       const { answer } = await ask('list_notable_journal_entries', { ...YEAR, limit: 40, offset }, busyYear);
       seen.push(...answer.notableEntries.map(({ journalEntryId }) => journalEntryId));
       expect(answer.hasMore).to.equal(answer.nextOffset !== undefined);
+      if (answer.hasMore) expect(answer.nextOffset).to.equal(seen.length);
+      expect(seen.length).to.be.at.most(1000); // Or a tool that ignored offset would keep this going forever
       offset = answer.nextOffset;
     }
     expect(seen).to.deep.equal(Array.from({ length: 1000 }, (_, index) => id(index)));
@@ -65,6 +67,13 @@ describe('Analysis answers', function () {
   it('AC-MORE-02: a range with nothing notable says so', async function () {
     const { answer } = await ask('list_notable_journal_entries', YEAR, { analysisData: { keyMoments: [], journalEntries: [] } });
     expect(answer).to.deep.include({ totalNotableEntries: 0, showing: 0, hasMore: false, notableEntries: [] });
+  });
+
+  it('AC-MORE-02: an entry qualifies by any one of the seven scores, above 0.7', async function () {
+    const scores = ['keyMomentScore', 'heartfeltScore', 'funnyStoryScore', 'cutenessScore', 'turnaroundScore', 'effectiveStrategiesScore', 'crazyStoryScore'];
+    const journalEntries = scores.flatMap(score => [0.71, 0.7].map(value => ({ journalEntryId: `${score} ${value}`, date: '2026-12-20', results: { [score]: value } })));
+    const { answer } = await ask('list_notable_journal_entries', YEAR, { analysisData: { keyMoments: [], journalEntries } });
+    expect(answer.notableEntries.map(({ journalEntryId }) => journalEntryId)).to.deep.equal(scores.map(score => `${score} 0.71`));
   });
 
   it('AC-MORE-04: get_hashtag_analysis gives the most frequent, says how many it left out, and gives more, fewer or examples when asked', async function () {
@@ -82,8 +91,8 @@ describe('Analysis answers', function () {
     const common = await asked({ minOccurrences: 291 });
     expect(common.answer).to.include({ totalHashtags: 1000, minOccurrences: 291, hashtagsWithMinOccurrences: 10, showing: 10, hasMore: false });
 
-    const [withExamples] = hashtags(await asked({ limit: 1, includeExamples: true }));
-    expect(withExamples.exampleJournalEntries.map(({ journalEntryId }) => journalEntryId)).to.deep.equal([id(0), id(1)]);
+    const [withExamples] = hashtags(await asked({ limit: 1, offset: 1, includeExamples: true }));
+    expect(withExamples.exampleJournalEntries.map(({ journalEntryId }) => journalEntryId)).to.deep.equal([id(1), id(2)]);
   });
 
   it('AC-MORE-05: the largest answer of each list is small enough for the assistant to accept', async function () {
@@ -134,6 +143,10 @@ describe('Analysis answers', function () {
     const definitions = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }).getToolDefinitions();
     const description = tool => definitions.find(({ name }) => name === tool).description;
     expect(description('get_medication_analysis')).to.include('every combination on record, whatever the time range');
+    const inputs = tool => Object.keys(definitions.find(({ name }) => name === tool).inputSchema.properties);
+    expect(inputs('list_journal_entries')).to.include.members(['timeRange', 'limit', 'offset']);
+    expect(inputs('list_notable_journal_entries')).to.include.members(['limit', 'offset']);
+    expect(inputs('get_hashtag_analysis')).to.include.members(['limit', 'offset', 'minOccurrences', 'includeExamples']);
     expect(description('search_journal_entries')).to.include('totalResults counts only the entries among the closest matches');
   });
 });

@@ -39,16 +39,16 @@ describe('list_journal_entries', function () {
     const items = [
       entry('evening', '2026-12-19', epochOf('2026-12-20T03:00:00Z')),
       entry('marked-two-days-back', '2026-12-18', epochOf('2026-12-16T20:00:00Z')),
-      entry('ahead-of-utc', '2026-12-10', epochOf('2026-12-09T22:00:00Z'))
+      entry('ahead-of-utc', '2026-12-17', epochOf('2026-12-16T22:00:00Z'))
     ];
     const dates = async readerTimeZone => (await over(items, { readerTimeZone }).list({})).results.map(({ date, daysAgo }) => [date, daysAgo]);
-    expect(await dates('America/New_York')).to.deep.equal([['2026-12-19', 1], ['2026-12-18', 2], ['2026-12-10', 10]]);
-    expect(await dates(null)).to.deep.equal([['2026-12-19', null], ['2026-12-18', null], ['2026-12-10', null]]);
+    expect(await dates('America/New_York')).to.deep.equal([['2026-12-19', 1], ['2026-12-18', 2], ['2026-12-17', 3]]);
+    expect(await dates(null)).to.deep.equal([['2026-12-19', null], ['2026-12-18', null], ['2026-12-17', null]]);
     // Ask Anything names no zone, and counts as its search does, from its server's date
     const zone = process.env.TZ;
     process.env.TZ = 'UTC';
     try {
-      expect(await dates(undefined)).to.deep.equal([['2026-12-19', 2], ['2026-12-18', 3], ['2026-12-10', 11]]);
+      expect(await dates(undefined)).to.deep.equal([['2026-12-19', 2], ['2026-12-18', 3], ['2026-12-17', 4]]);
     } finally {
       if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
     }
@@ -58,8 +58,9 @@ describe('list_journal_entries', function () {
     const items = [entry('tomorrow', '2026-12-21'), entry('today', '2026-12-20'), entry('first-day', '2026-12-14'), entry('day-before', '2026-12-13'),
       // Dated on the first day ahead of UTC and marked two days back: the feed puts it well before the range starts
       entry('first-day-early', '2026-12-14', epochOf('2026-12-11T10:30:00Z')),
-      // Between them, more than a whole page that the reader may not see
-      ...Array.from({ length: 100 }, (_, index) => ({ type: 'hidden', epoch: epochOf('2026-12-12T12:00:00Z') + index }))];
+      // Before it in the feed, an older card the list does not hold, then more than a whole page the reader may not see
+      { type: 'behaviorscore', epoch: epochOf('2026-12-11T12:00:00Z') },
+      ...Array.from({ length: 100 }, (_, index) => ({ type: 'hidden', epoch: epochOf('2026-12-11T11:00:00Z') + index }))];
     const week = await over(items).list({ timeRange: 'last_7_days' });
     expect(week.dateRange).to.deep.equal({ startDate: '2026-12-14', endDate: '2026-12-20' });
     expect(ids(week)).to.deep.equal(['tomorrow', 'today', 'first-day', 'first-day-early']);
@@ -85,7 +86,9 @@ describe('list_journal_entries', function () {
     while (page.nextOffset !== undefined) {
       page = await list({ timeRange: 'last_30_days', limit: 40, offset: page.nextOffset });
       expect(page).to.include({ totalResults: 120, showing: page.results.length, hasMore: page.nextOffset !== undefined });
+      expect(page.message).to.include(`120 journal entries are dated in this range, and this answer gives ${page.results.length} of them`);
       seen.push(...ids(page));
+      expect(seen.length).to.be.at.most(120); // Or a tool that ignored offset would keep this going forever
     }
     expect(seen).to.have.length(120);
     expect(new Set(seen).size).to.equal(120);

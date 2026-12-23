@@ -185,7 +185,7 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
       dataCoveragePercentage: `${Math.round((specificCombination.dataCoveragePercentage || 0) * 100)}%`,
       totalBehaviorScores: specificCombination.totalBehaviorScoresAllCaregivers || 0,
       
-      _hashtagTrendsNote: 'percentOfJournalDays is the share of days with journal entries, while on this combination, on which the hashtag was seen. changeFromPrior and changeFromAll are how much higher (+) or lower (-) that share is than on the combination before and than the average across all combinations, as a percentage of the earlier or average share: from 10% of days to 15% is +50%.',
+      _hashtagTrendsNote: 'percentOfJournalDays is the share of days with journal entries, while on this combination, on which the hashtag was seen. changeFromPrior and changeFromAll are how much higher (+) or lower (-) that share is than on the combination before and than the average across the combinations it was seen on, as a percentage of the earlier or average share: from 10% of days to 15% is +50%.',
       behaviorConcepts: describeHashtagTrends(specificCombination.hashtagTrends?.behaviorConcepts, isFirstCombination),
       incidents: describeHashtagTrends(specificCombination.hashtagTrends?.incidents, isFirstCombination)
     };

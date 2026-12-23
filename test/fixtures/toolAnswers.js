@@ -55,8 +55,8 @@ const journalAnalysis = {
       { journalEntryId: 'entry-3', date: '2026-12-01', fullName: 'Dana Cole', ...onEntry, results: { shortTitle: 'An ordinary day', keyMomentScore: 0.7, heartfeltScore: 0.3 } }
     ],
     hashtagsByType: [
-      { type: 'Place', hashtags: [{ tag: '#Park', occurrences: 4, averageBehaviorScore: 3.6, percentageImpact: 15 }] },
-      { type: 'Emotion', hashtags: [{ tag: '#Happy', occurrences: 9, averageBehaviorScore: 3.7, percentageImpact: 18 }] }
+      { type: 'Emotion', hashtags: [{ tag: '#Happy', occurrences: 9, averageBehaviorScore: 3.7, percentageImpact: 18 }] },
+      { type: 'Place', hashtags: [{ tag: '#Park', occurrences: 4, averageBehaviorScore: 3.6, percentageImpact: 15 }] }
     ],
     hashtags: [
       { tag: '#Park', overallAverageScore: 3.13, exampleEntries: [
@@ -273,7 +273,7 @@ export const TOOL_ANSWERS = [
       medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg', medicationPhase: 'Titration', dosageChange: '+1 mg',
         dosageBreakdown: { morning: { amount: 1, unit: 'mg' }, midday: null, evening: { amount: 1, unit: 'mg' }, totalDailyDosage: 2 } }],
       daysWithObservations: 18, dataCoveragePercentage: '72%', totalBehaviorScores: 44,
-      _hashtagTrendsNote: 'percentOfJournalDays is the share of days with journal entries, while on this combination, on which the hashtag was seen. changeFromPrior and changeFromAll are how much higher (+) or lower (-) that share is than on the combination before and than the average across all combinations, as a percentage of the earlier or average share: from 10% of days to 15% is +50%.',
+      _hashtagTrendsNote: 'percentOfJournalDays is the share of days with journal entries, while on this combination, on which the hashtag was seen. changeFromPrior and changeFromAll are how much higher (+) or lower (-) that share is than on the combination before and than the average across the combinations it was seen on, as a percentage of the earlier or average share: from 10% of days to 15% is +50%.',
       behaviorConcepts: [{ hashtag: '#SelfRegulation', occurrenceCount: 7, percentOfJournalDays: '35%', changeFromPrior: '+50%', changeFromAll: '+0%' }],
       incidents: [{ hashtag: '#Meltdown', occurrenceCount: 2, percentOfJournalDays: '10%', changeFromPrior: 'N/A: on the combination before, it was seen too rarely to compare or no days had journal entries', changeFromAll: '-60%' }]
     }
