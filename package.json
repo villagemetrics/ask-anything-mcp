@@ -1,6 +1,6 @@
 {
   "name": "@villagemetrics-public/ask-anything-mcp",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "VillageMetrics tools for AI assistants: the shared tool definitions, execution and data transformations",
   "repository": {
     "type": "git",

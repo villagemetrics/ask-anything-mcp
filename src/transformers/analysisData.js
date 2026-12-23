@@ -1,4 +1,5 @@
 import { createLogger } from '../utils/logger.js';
+import { daysThrough, describeDoses, dosageByTime, formatDay, today } from '../utils/medicationHistory.js';
 
 const logger = createLogger('AnalysisDataTransformer');
 
@@ -287,52 +288,51 @@ export function transformBehaviorAnalysis(rawAnalysisData, rawGoalsData, childNa
   return result;
 }
 
+/** A share as a signed percentage, or undefined, which leaves it out, when there was nothing to compare. */
+const asChange = share => (typeof share === 'number' ? `${share >= 0 ? '+' : ''}${Math.round(share * 100)}%` : undefined);
+
+/**
+ * The days and scores of one period on the same medications, as both medication tools give them. Only
+ * the period the analysis marks current is called current, and its days are counted through today,
+ * because the analysis can be some days old.
+ */
+export function describePeriod(period) {
+  return {
+    startDate: formatDay(period.startDate),
+    endDate: period.isCurrent ? 'Currently taking' : formatDay(period.endDate),
+    durationDays: period.isCurrent ? daysThrough(period.startDate, today()) : period.durationDays,
+    averageBehaviorScore: period.averageScore ?? undefined,
+    comparedToPrevious: asChange(period.scoreChangePercentage),
+    comparedToAll: asChange(period.comparedToAveragePercentage)
+  };
+}
+
 /**
  * Transform medication analysis data for LLM consumption
+ * @param {Object|null} rawAnalysisData - The analysis, or null when there is none yet
+ * @param {Array<Object>} medications - The child's stored medication entries, used only without an analysis
  */
-export function transformMedicationAnalysis(rawAnalysisData, rawMedicationsData, childName, timeRange) {
-  // Handle both direct array format and object with medications property
-  const medicationsArray = Array.isArray(rawMedicationsData) ? 
-    rawMedicationsData : 
-    (rawMedicationsData?.medications && Array.isArray(rawMedicationsData.medications) ? 
-      rawMedicationsData.medications : []);
-  
-  // Check if we have no analysis data AND either no medication data or empty medication data
-  if (!rawAnalysisData && (!rawMedicationsData || medicationsArray.length === 0)) {
-    return {
-      timeRange,
-      childName,
-      message: `No medication data or analysis available for ${childName} in the ${timeRange} period.`
-    };
-  }
-  
-  // If we only have medication data but no analysis, return basic medication info
-  if (!rawAnalysisData && rawMedicationsData && medicationsArray.length > 0) {
-    const medicationHistory = medicationsArray
-      .map(med => ({
-        name: med.name,
-        totalDosage: med.dosages?.am?.amount + (med.dosages?.midday?.amount || 0) + (med.dosages?.pm?.amount || 0),
-        unit: med.dosages?.am?.unit || med.dosages?.pm?.unit,
-        startDate: med.startDate,
-        endDate: med.endDate || "Currently taking",
-        durationDays: med.endDate ? 
-          Math.ceil((new Date(med.endDate) - new Date(med.startDate)) / (1000 * 60 * 60 * 24)) : 
-          Math.ceil((new Date() - new Date(med.startDate)) / (1000 * 60 * 60 * 24))
-      }))
-      .sort((a, b) => new Date(b.startDate) - new Date(a.startDate)); // Most recent first
-    
-    const currentMedsCount = medicationsArray.filter(med => !med.archived && !med.endDate).length;
-    
+export function transformMedicationAnalysis(rawAnalysisData, medications, childName, timeRange) {
+  if (!rawAnalysisData) {
+    const medicationHistory = describeDoses(medications, today());
+    if (medicationHistory.length === 0) {
+      return {
+        timeRange,
+        childName,
+        message: `No medication data or analysis available for ${childName} in the ${timeRange} period.`
+      };
+    }
+    const takenNow = new Set(medicationHistory.filter(({ status }) => status === 'Currently taking').map(({ name }) => name));
     return {
       timeRange,
       childName,
       medicationHistory,
-      message: `Found ${currentMedsCount} current medications but no analysis data available for ${childName} in the ${timeRange} period.`
+      message: `Found ${takenNow.size} current medications but no analysis data available for ${childName} in the ${timeRange} period.`
     };
   }
 
   // If we have analysis data, use it with minimal transformation
-  if (rawAnalysisData?.analysisData) {
+  if (rawAnalysisData.analysisData) {
     const result = {
       timeRange,
       childName
@@ -340,62 +340,30 @@ export function transformMedicationAnalysis(rawAnalysisData, rawMedicationsData,
 
     // Add date range info in human readable format
     if (rawAnalysisData.analysisMeta?.dateRange) {
-      const startDate = new Date(rawAnalysisData.analysisMeta.dateRange.startDate).toLocaleDateString();
-      const endDate = new Date(rawAnalysisData.analysisMeta.dateRange.endDate).toLocaleDateString();
-      result.dateRange = { startDate, endDate };
+      const { startDate, endDate } = rawAnalysisData.analysisMeta.dateRange;
+      result.dateRange = { startDate: formatDay(startDate), endDate: formatDay(endDate) };
     }
 
-    const analysisData = rawAnalysisData.analysisData;
-    
     // Add score range explanation
     result._scoreRange = "Behavior scores range from 1 (very challenging day) to 4 (excellent day). Higher scores indicate better behavior.";
     
-    // Pass through medication history with cross-reference to current medications
-    if (analysisData.medicationEffectiveness?.cocktails && Array.isArray(analysisData.medicationEffectiveness.cocktails)) {
-      const effectiveness = analysisData.medicationEffectiveness;
-      
-      // Sort by most recent first to identify the most recent medication combination
-      const sortedCocktails = effectiveness.cocktails.sort((a, b) => new Date(b.startDate) - new Date(a.startDate));
-      
-      result.medicationHistory = sortedCocktails.map((combo, index) => {
-        let endDate = combo.endDate ? new Date(combo.endDate).toLocaleDateString() : "Currently taking";
-        
-        // For the most recent medication combination, cross-reference with actual medication data
-        if (index === 0 && medicationsArray.length > 0) {
-          // Check if any current medications match this combination's medications
-          const currentMeds = medicationsArray.filter(med => !med.archived && !med.endDate);
-          const comboMedNames = new Set(combo.medications?.map(m => m.name) || []);
-          const hasMatchingCurrentMeds = currentMeds.some(med => comboMedNames.has(med.name));
-          
-          if (hasMatchingCurrentMeds) {
-            endDate = "Currently taking";
-          }
-        }
-        
-        return {
-          cocktailId: combo.cocktailId, // Keep for detailed analysis tool
-          durationDays: combo.durationDays,
-          startDate: new Date(combo.startDate).toLocaleDateString(),
-          endDate: endDate,
-          averageBehaviorScore: combo.averageScore,
-          comparedToPrevious: `${combo.scoreChangePercentage >= 0 ? '+' : ''}${Math.round((combo.scoreChangePercentage || 0) * 100)}%`,
-          comparedToAll: `${combo.comparedToAveragePercentage >= 0 ? '+' : ''}${Math.round((combo.comparedToAveragePercentage || 0) * 100)}%`,
-          medications: combo.medications?.map(med => ({
-            name: med.name,
-            totalDosage: med.totalDosage,
-            unit: med.unit
-          })) || [],
-          daysWithObservations: combo.daysWithObservations,
-          dataCoveragePercentage: `${Math.round((combo.dataCoveragePercentage || 0) * 100)}%`
-        };
-      });
+    const cocktails = rawAnalysisData.analysisData.medicationEffectiveness?.cocktails;
+    if (Array.isArray(cocktails)) {
+      const mostRecentFirst = [...cocktails].sort((a, b) => new Date(b.startDate) - new Date(a.startDate));
+      result.medicationHistory = mostRecentFirst.map(combo => ({
+        cocktailId: combo.cocktailId, // Keep for detailed analysis tool
+        ...describePeriod(combo),
+        // Amounts in different units have no total, so those are given by time of day
+        medications: combo.medications?.map(({ name, totalDosage, unit, dosages }) =>
+          (totalDosage === null ? { name, dosages: dosageByTime(dosages) } : { name, totalDosage, unit })) || [],
+        daysWithObservations: combo.daysWithObservations,
+        dataCoveragePercentage: `${Math.round((combo.dataCoveragePercentage || 0) * 100)}%`
+      }));
     }
 
     logger.debug('Medication analysis transformed', {
       timeRange,
       hasAnalysisData: true,
-      medicationCount: medicationsArray.length,
-      currentMeds: medicationsArray.filter(m => !m.archived && !m.endDate).length,
       medicationHistoryCount: result.medicationHistory?.length || 0
     });
 

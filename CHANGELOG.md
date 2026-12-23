@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-22
+
+### Changed
+- `get_medication_analysis` and `get_medication_detailed_analysis` call a dose current only when the analysis says the child takes it now. Its days are counted through today.
+- A period with no behavior ratings has no score and no comparisons, and a dose whose times of day are in different units is given by time of day in place of a total.
+- Before a child's first analysis, `get_medication_analysis` gives each dose by time of day, labelled as taken now, planned or ended.
+
 ## [2.0.0] - 2026-12-22
 
 ### Changed
