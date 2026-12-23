@@ -63,24 +63,19 @@ const journalAnalysis = {
   }
 };
 
-const medications = [
-  { name: 'Guanfacine', startDate: '2026-11-10', archived: false, dosages: { am: { amount: 1, unit: 'mg' }, pm: { amount: 1, unit: 'mg' } } },
-  { name: 'Melatonin', startDate: '2026-08-01', endDate: '2026-11-09', archived: true, dosages: { pm: { amount: 3, unit: 'mg' } } }
-];
 const cocktails = () => [
   { cocktailId: 'cocktail-old', startDate: '2026-08-01', endDate: '2026-11-09', durationDays: 101, averageScore: 2.7, scoreChangePercentage: -0.04, comparedToAveragePercentage: -0.08,
-    daysWithObservations: 60, dataCoveragePercentage: 0.594, totalBehaviorScoresAllCaregivers: 140, medications: [{ name: 'Melatonin', totalDosage: 3, unit: 'mg' }] },
-  { cocktailId: 'cocktail-now', startDate: '2026-11-10', endDate: '2026-12-04', durationDays: 25, averageScore: 3.2, scoreChangePercentage: 0.185, comparedToAveragePercentage: 0.09,
+    daysWithObservations: 60, dataCoveragePercentage: 0.594, totalBehaviorScoresAllCaregivers: 140, medications: [{ name: 'Melatonin', totalDosage: 3, unit: 'mg', dosages: { am: null, midday: null, pm: { amount: 3, unit: 'mg' } } }] },
+  { cocktailId: 'cocktail-now', isCurrent: true, startDate: '2026-11-10', endDate: '2026-12-04', durationDays: 25, averageScore: 3.2, scoreChangePercentage: 0.185, comparedToAveragePercentage: 0.09,
     daysWithObservations: 18, dataCoveragePercentage: 0.72, totalBehaviorScoresAllCaregivers: 44,
-    medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg', medicationPhase: 'Titration', change: 1 }],
+    medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg', medicationPhase: 'Titration', change: 1, dosages: { am: { amount: 1, unit: 'mg' }, midday: null, pm: { amount: 1, unit: 'mg' } } }],
     hashtagTrends: {
       behaviorConcepts: { '#SelfRegulation': { occurrenceCount: 7, ratePerJournalEntry: 0.35, changePercentFromPriorCocktail: 0.5, changePercentFromAllCocktails: 0.2 } },
       incidents: { '#Meltdown': { occurrenceCount: 2, ratePerJournalEntry: 0.1, changePercentFromPriorCocktail: -0.6 } }
     } }
 ];
 const medicationApi = () => ({
-  [analysisPath('medications')]: { analysisMeta, analysisData: { medicationEffectiveness: { cocktails: cocktails() } } },
-  'GET /v1/children/:childId/medications': { medications }
+  [analysisPath('medications')]: { analysisMeta, analysisData: { medicationEffectiveness: { cocktails: cocktails() } } }
 });
 
 const feedEntry = {
@@ -90,6 +85,7 @@ const feedEntry = {
 /** The date this many days ago, as the analysis job stores the last fourteen. */
 const dayBefore = days => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
 const daysSince = epoch => Math.floor((Date.now() / 1000 - epoch) / 86400);
+const daysTakenNow = () => daysSince(Date.UTC(2026, 10, 10) / 1000) + 1;
 
 const SCORING = 'Scoring fields help you decide which entries to retrieve: detailLevel (always present: Brief/Moderate/High), momentSignificance (≥0.55: Minor/Notable/Major key moment), crisisLevel (≥0.55: Elevated/High intensity/Crisis situation), effectiveStrategies (≥0.55: Helpful/Good/Highly effective strategies).';
 
@@ -250,21 +246,21 @@ export const TOOL_ANSWERS = [
   },
   {
     tool: 'get_medication_analysis', args: month, get api() { return medicationApi(); },
-    answer: {
+    get answer() { return {
       ...month, childName: CHILD_NAME, dateRange: PERIOD, _scoreRange: BEHAVIOR_SCALE,
       medicationHistory: [
-        // Still taken, by the child's medications, though the analysis ended with its period.
-        { cocktailId: 'cocktail-now', durationDays: 25, startDate: '11/10/2026', endDate: 'Currently taking', averageBehaviorScore: 3.2, comparedToPrevious: '+19%', comparedToAll: '+9%',
+        // Still taken, so its days run through today, past the analysis
+        { cocktailId: 'cocktail-now', durationDays: daysTakenNow(), startDate: '11/10/2026', endDate: 'Currently taking', averageBehaviorScore: 3.2, comparedToPrevious: '+19%', comparedToAll: '+9%',
           medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg' }], daysWithObservations: 18, dataCoveragePercentage: '72%' },
         { cocktailId: 'cocktail-old', durationDays: 101, startDate: '8/1/2026', endDate: '11/9/2026', averageBehaviorScore: 2.7, comparedToPrevious: '-4%', comparedToAll: '-8%',
           medications: [{ name: 'Melatonin', totalDosage: 3, unit: 'mg' }], daysWithObservations: 60, dataCoveragePercentage: '59%' }
       ]
-    }
+    }; }
   },
   {
     tool: 'get_medication_detailed_analysis', args: { cocktailId: 'cocktail-now', ...month }, get api() { return medicationApi(); },
     answer: {
-      cocktailId: 'cocktail-now', childName: CHILD_NAME, startDate: '11/10/2026', endDate: '12/4/2026', durationDays: 25, averageBehaviorScore: 3.2, comparedToPrevious: '+19%', comparedToAll: '+9%',
+      cocktailId: 'cocktail-now', childName: CHILD_NAME, startDate: '11/10/2026', endDate: 'Currently taking', durationDays: daysTakenNow(), averageBehaviorScore: 3.2, comparedToPrevious: '+19%', comparedToAll: '+9%',
       _scoreRange: BEHAVIOR_SCALE,
       medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg', medicationPhase: 'Titration', dosageChange: '+1 mg',
         dosageBreakdown: { morning: { amount: 1, unit: 'mg' }, midday: null, evening: { amount: 1, unit: 'mg' }, totalDailyDosage: 2 } }],

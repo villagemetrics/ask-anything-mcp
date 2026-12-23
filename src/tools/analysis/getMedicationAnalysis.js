@@ -13,7 +13,7 @@ export class GetMedicationAnalysisTool {
   static get definition() {
     return {
       name: 'get_medication_analysis',
-      description: `Get detailed medication effectiveness analysis including current and past medications with effectiveness analysis, duration tracking, dosage correlations, and behavioral impact assessment for the selected child. Includes both the medication list and their effectiveness analysis.
+      description: `Get detailed medication effectiveness analysis including current and past medications with effectiveness analysis, duration tracking, dosage correlations, and behavioral impact assessment for the selected child. Includes both the medication list and their effectiveness analysis. Only medications marked "Currently taking" are current; all others are past or planned.
       
 Best for answering:
 - "How effective are the current medications?"
@@ -54,34 +54,18 @@ Best for answering:
     const { childId, childName } = this.sessionManager.getSelectedChild(session.sessionId);
     
     try {
-      // Get both analysis data and raw medications data
-      const [rawAnalysisData, rawMedicationsData] = await Promise.all([
-        this.apiClient.getAnalysisData(childId, timeRange, 'medication'),
-        this.apiClient.getMedications(childId)
-      ]);
-      
-      // Enhanced logging to help debug medication data issues
-      logger.debug('Raw data retrieved', { 
-        childId, 
-        timeRange,
-        hasAnalysisData: !!rawAnalysisData,
-        analysisDataSize: rawAnalysisData ? JSON.stringify(rawAnalysisData).length : 0,
-        medicationsDataType: typeof rawMedicationsData,
-        medicationsIsArray: Array.isArray(rawMedicationsData),
-        medicationsLength: Array.isArray(rawMedicationsData) ? rawMedicationsData.length : 'N/A',
-        medicationsData: rawMedicationsData // Add this temporarily for debugging
-      });
+      const rawAnalysisData = await this.apiClient.getAnalysisData(childId, timeRange, 'medication');
+      // Before a first analysis, answer from the medications themselves
+      const stored = rawAnalysisData ? null : await this.apiClient.getMedications(childId);
       
       // Transform to LLM-friendly format
-      const transformed = transformMedicationAnalysis(rawAnalysisData, rawMedicationsData, childName, timeRange);
+      const transformed = transformMedicationAnalysis(rawAnalysisData, stored?.medications || [], childName, timeRange);
       
       logger.debug('Medication analysis retrieved', { 
         childId, 
         timeRange, 
-        hasData: transformed.hasData,
-        medicationCount: Array.isArray(rawMedicationsData) ? rawMedicationsData.length : 0,
-        currentMeds: Array.isArray(rawMedicationsData) ? rawMedicationsData.filter(m => !m.archived).length : 0,
-        compressionRatio: transformed.compressionInfo?.compressionRatio
+        hasAnalysisData: !!rawAnalysisData,
+        medicationHistoryCount: transformed.medicationHistory?.length || 0
       });
       
       return transformed;
@@ -93,22 +77,6 @@ Best for answering:
           message: `Access denied: You don't have permission to view medication data for ${childName}. This requires medical data viewing permissions. Contact a parent or guardian to request access.`,
           permissionError: true
         };
-      }
-      
-      if (error.response?.status === 404) {
-        // Analysis data not found, but we might still have medication data
-        // Call transformer with null analysis data but include any medication data we got
-        const transformed = transformMedicationAnalysis(null, rawMedicationsData, childName, timeRange);
-        
-        logger.debug('Medication analysis retrieved (404 fallback)', { 
-          childId, 
-          timeRange, 
-          hasAnalysisData: false,
-          medicationCount: Array.isArray(rawMedicationsData) ? rawMedicationsData.length : 0,
-          currentMeds: Array.isArray(rawMedicationsData) ? rawMedicationsData.filter(m => !m.archived).length : 0
-        });
-        
-        return transformed;
       }
       
       logger.error('Failed to get medication analysis', { error: error.message, timeRange });
