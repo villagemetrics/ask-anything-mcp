@@ -16,7 +16,7 @@ export class SearchJournalsTool {
   static get definition() {
     return {
       name: 'search_journal_entries',
-      description: 'Search journal entries using semantic (meaning-based) search powered by AI. Finds content related to the overall meaning of your query, not just exact keyword matches. Works best with natural language descriptions of what you\'re looking for. Results include scoring to help you decide which entries warrant full retrieval with get_journal_entry.',
+      description: 'Search journal entries using semantic (meaning-based) search powered by AI. Finds content related to the overall meaning of your query, not just exact keyword matches. Works best with natural language descriptions of what you\'re looking for. Results include scoring to help you decide which entries warrant full retrieval with get_journal_entry. Each entry is one result, shown with its best-matching passage. totalResults counts only the entries among the closest matches the search looked at, so never give it as how often something happened.',
       inputSchema: {
         type: 'object',
         properties: {

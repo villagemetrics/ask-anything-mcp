@@ -41,22 +41,4 @@ describe('Tool answers', function () {
       for (const detail of LEAKED) expect(JSON.stringify(asked.answer), detail).to.not.include(detail);
     });
   }
-
-  it('AC-TOOLS-01: list_journal_entries shows the first 100 entries and says how many there are', async function () {
-    const items = Array.from({ length: 101 }, (_, index) => ({ type: 'journalentry', journalEntryId: `entry-${index}`, epoch: 1764633600 - index * 86400, userName: 'Dana Cole', shortTitle: `Day ${index}`, summary: '' }));
-    const list = async count => (await ask('list_journal_entries', {}, { 'GET /v1/feed/:childId': { items: items.slice(0, count), nextOffset: 50 } }));
-
-    const { answer: long, sent } = await list(101);
-    expect(sent[0].params).to.deep.equal({ limit: 50, offset: 0 });
-    expect(long.results.map(entry => entry.journalEntryId)).to.deep.equal(items.slice(0, 100).map(entry => entry.journalEntryId));
-    expect(long).to.include({
-      truncated: true, totalFound: 101, hasMore: true, nextOffset: 50, timeRange: 'last_30_days',
-      message: 'Found 101 entries for last_30_days. Showing first 100. Consider using a shorter timeRange for complete results.',
-      note: 'Showing the 50 most recent journal entries (feed-based, chronological order).'
-    });
-    const { answer: whole } = await list(100);
-    expect(whole.results).to.have.length(100);
-    expect(whole).to.not.have.any.keys('truncated', 'totalFound');
-    expect(whole.message).to.equal('Found 100 entries for last_30_days.');
-  });
 });

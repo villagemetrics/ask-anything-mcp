@@ -94,10 +94,11 @@ describe('Medication tools', function () {
       .map(({ name, status, startDate, endDate, durationDays }) => [name, status, startDate, endDate, durationDays]);
 
     it('give each dose by time of day, and label those planned and ended', async () => {
-      const { medicationHistory, message } = await ask('get_medication_analysis', month, { medications: [
+      const { medicationHistory, message, _medicationHistoryNote } = await ask('get_medication_analysis', month, { medications: [
         entry('Clonidine', { pm: mg(0.05) }, '2025-11-22', '2026-04-05'), entry('Clonidine', { pm: mg(0.1) }, '2026-04-06', '2026-12-31'),
         entry('Clonidine', { pm: mg(0.2) }, '2027-01-01'), entry('Fluoxetine', { am: mg(5), midday: mg(2.5) }, '2026-02-09', '2026-05-17')
       ] });
+      expect(_medicationHistoryNote).to.include('The time range asked for does not limit it');
       expect(message).to.include('Found 1 current medications but no analysis data available');
       const byTime = dosages => ({ morning: null, midday: null, evening: null, ...dosages });
       expect(medicationHistory).to.deep.equal([

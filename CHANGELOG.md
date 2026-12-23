@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-23
+
+### Added
+- `list_journal_entries`, `list_notable_journal_entries` and `get_hashtag_analysis` take `limit` and `offset`. Each says how many there are and how many it shows, and gives `nextOffset` while there are more.
+- `get_hashtag_analysis` takes `minOccurrences`, to leave out rare hashtags, and `includeExamples`.
+
+### Changed
+- `list_journal_entries` holds the entries dated within the range, counted in calendar days ending today, and gives its first and last day in `dateRange`. Each entry has the date it is filed under. Requires an API whose feed gives `entryDate`.
+- `get_hashtag_analysis` gives the 20 most frequent hashtags unless asked for more, and example entries only when asked.
+- `get_behavior_analysis` gives a hashtag's link to a goal as `correlationWithGoalScore`, from -1 to 1, in place of a percentage.
+- `get_medication_analysis` says that it covers the whole history, whatever the range.
+- `get_medication_detailed_analysis` gives how often a hashtag was seen as a percentage of the days with journal entries, no change as `+0%`, and the reason when a change can't be worked out.
+- `search_journal_entries` says that its total counts only the closest matches.
+
+### Fixed
+- `list_notable_journal_entries` gives every notable entry once, under the ID that opens it. Entries of the same day no longer repeat the first one.
+
 ## [3.1.0] - 2026-12-23
 
 ### Changed

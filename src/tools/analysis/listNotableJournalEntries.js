@@ -1,8 +1,12 @@
 import { createLogger } from '../../utils/logger.js';
 import { VMApiClient } from '../../clients/vmApiClient.js';
 import { transformJournalAnalysis } from '../../transformers/analysisData.js';
+import { requireWholeNumber } from '../../utils/answerPage.js';
 
 const logger = createLogger('ListNotableJournalEntriesTool');
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 40; // Keeps the answer small enough for the assistant to accept
 
 export class ListNotableJournalEntriesTool {
   constructor(sessionManager, apiOptions = {}) {
@@ -13,7 +17,7 @@ export class ListNotableJournalEntriesTool {
   static get definition() {
     return {
       name: 'list_notable_journal_entries',
-      description: `List journal entries that stand out as particularly noteworthy based on algorithmic scoring. Returns a curated list of entries that scored highly (0.7+) in special categories like key moments, heartfelt stories, funny moments, effective strategies, turnarounds, and more. Also provides journal statistics for the time period.
+      description: `List journal entries that stand out as particularly noteworthy based on algorithmic scoring. Returns a curated list of entries that scored highly (0.7+) in special categories like key moments, heartfelt stories, funny moments, effective strategies, turnarounds, and more. Also provides journal statistics for the time period. Newest first: totalNotableEntries says how many qualified, and when hasMore is true, ask again with offset set to nextOffset for the rest.
 
 Best for answering:
 - "What were the most important moments recently?"
@@ -31,6 +35,17 @@ Best for answering:
             type: 'string',
             description: 'Analysis time period',
             enum: ['last_7_days', 'last_30_days', 'last_90_days', 'last_180_days', 'last_365_days']
+          },
+          limit: {
+            type: 'integer',
+            description: `How many entries to return (default: ${DEFAULT_LIMIT})`,
+            minimum: 1,
+            maximum: MAX_LIMIT
+          },
+          offset: {
+            type: 'integer',
+            description: 'How many of the newest entries to skip (default: 0). Use nextOffset from the answer before.',
+            minimum: 0
           }
         },
         required: ['timeRange']
@@ -39,7 +54,7 @@ Best for answering:
   }
 
   async execute(args, session) {
-    const { timeRange } = args;
+    const { timeRange, limit = DEFAULT_LIMIT, offset = 0 } = args;
     
     if (!timeRange) {
       throw new Error('Time range is required');
@@ -50,6 +65,9 @@ Best for answering:
       throw new Error(`Invalid time range. Must be one of: ${validTimeRanges.join(', ')}`);
     }
 
+    requireWholeNumber('limit', limit, 1, MAX_LIMIT);
+    requireWholeNumber('offset', offset, 0);
+
     // Ensure child is selected (stateful - childId comes from session)
     const { childId, childName } = this.sessionManager.getSelectedChild(session.sessionId);
     
@@ -58,7 +76,7 @@ Best for answering:
       const rawData = await this.apiClient.getAnalysisData(childId, timeRange, 'journal');
       
       // Transform to LLM-friendly format (extracts only journal-related data)
-      const transformed = transformJournalAnalysis(rawData, childName, timeRange);
+      const transformed = transformJournalAnalysis(rawData, childName, timeRange, { limit, offset });
       
       logger.debug('Notable journal entries retrieved', { 
         childId, 

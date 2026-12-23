@@ -35,14 +35,17 @@ const OVERALL = {
   averageScore: 3.13, previousScore: 2.78, scoreChange: 0.35, daysWithData: 18, _scoreRange: BEHAVIOR_SCALE,
   _previousScoreNote: `${PREVIOUS_SCORE} (same duration, ending the day before the current period starts)`
 };
-const impact = (hashtag, averageScore, occurrences, percentageImpact) => ({ hashtag, averageScore, occurrences, percentageImpact, pValue: 0.03, correlation: 0.4 });
+const impact = (hashtag, averageScore, occurrences, percentageImpact) => ({ hashtag, averageScore, occurrences, percentageImpact, pValue: 0.03 });
+// For a goal the analysis's percentageImpact is its correlation times 100
+const goalLink = (hashtag, averageScore, occurrences, correlation) => ({ ...impact(hashtag, averageScore, occurrences, correlation * 100), correlation });
 
 const journalAnalysis = {
   analysisMeta,
   analysisData: {
     journalStats: { totalEntries: 21, averageEntriesPerDay: 0.7 },
     keyMoments: [
-      { journalEntryId: 'entry-2', date: '2026-11-20', title: 'First full sentence', summary: 'Maya asked for juice in a full sentence.', behaviorScore: 3.8, keyMomentScore: 0.92, fullName: 'Ruth Thompson', preferredName: 'Ruthie', ...person }
+      // A key moment carries its entry's ID as `id` (analysis-job-processor, extractKeyMoments)
+      { id: 'entry-2', date: '2026-11-20', title: 'First full sentence', summary: 'Maya asked for juice in a full sentence.', behaviorScore: 3.8, keyMomentScore: 0.92, fullName: 'Ruth Thompson', preferredName: 'Ruthie', ...person }
     ],
     journalEntries: [
       { journalEntryId: 'entry-1', date: '2026-11-08', fullName: 'Ruth Thompson', ...onEntry,
@@ -52,8 +55,8 @@ const journalAnalysis = {
       { journalEntryId: 'entry-3', date: '2026-12-01', fullName: 'Dana Cole', ...onEntry, results: { shortTitle: 'An ordinary day', keyMomentScore: 0.7, heartfeltScore: 0.3 } }
     ],
     hashtagsByType: [
-      { type: 'Place', hashtags: [{ tag: '#Park', occurrences: 4, averageBehaviorScore: 3.6, percentageImpact: 15 }] },
-      { type: 'Emotion', hashtags: [{ tag: '#Happy', occurrences: 9, averageBehaviorScore: 3.7, percentageImpact: 18 }] }
+      { type: 'Emotion', hashtags: [{ tag: '#Happy', occurrences: 9, averageBehaviorScore: 3.7, percentageImpact: 18 }] },
+      { type: 'Place', hashtags: [{ tag: '#Park', occurrences: 4, averageBehaviorScore: 3.6, percentageImpact: 15 }] }
     ],
     hashtags: [
       { tag: '#Park', overallAverageScore: 3.13, exampleEntries: [
@@ -64,26 +67,28 @@ const journalAnalysis = {
 };
 
 const cocktails = () => [
-  { cocktailId: 'cocktail-old', startDate: '2026-08-01', endDate: '2026-11-09', durationDays: 101, averageScore: 2.7, scoreChangePercentage: -0.04, comparedToAveragePercentage: -0.08,
+  // Over before the range asked for begins, and given all the same
+  { cocktailId: 'cocktail-old', startDate: '2026-06-01', endDate: '2026-09-09', durationDays: 101, averageScore: 2.7, scoreChangePercentage: -0.04, comparedToAveragePercentage: -0.08,
     daysWithObservations: 60, dataCoveragePercentage: 0.594, totalBehaviorScoresAllCaregivers: 140, medications: [{ name: 'Melatonin', totalDosage: 3, unit: 'mg', dosages: { am: null, midday: null, pm: { amount: 3, unit: 'mg' } } }] },
   { cocktailId: 'cocktail-now', isCurrent: true, startDate: '2026-11-10', endDate: '2026-12-04', durationDays: 25, averageScore: 3.2, scoreChangePercentage: 0.185, comparedToAveragePercentage: 0.09,
     daysWithObservations: 18, dataCoveragePercentage: 0.72, totalBehaviorScoresAllCaregivers: 44,
     medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg', medicationPhase: 'Titration', change: 1, dosages: { am: { amount: 1, unit: 'mg' }, midday: null, pm: { amount: 1, unit: 'mg' } } }],
     hashtagTrends: {
-      behaviorConcepts: { '#SelfRegulation': { occurrenceCount: 7, ratePerJournalEntry: 0.35, changePercentFromPriorCocktail: 0.5, changePercentFromAllCocktails: 0.2 } },
-      incidents: { '#Meltdown': { occurrenceCount: 2, ratePerJournalEntry: 0.1, changePercentFromPriorCocktail: -0.6 } }
+      behaviorConcepts: { '#SelfRegulation': { occurrenceCount: 7, ratePerJournalEntry: 0.35, changePercentFromPriorCocktail: 0.5, changePercentFromAllCocktails: 0 } },
+      incidents: { '#Meltdown': { occurrenceCount: 2, ratePerJournalEntry: 0.1, changePercentFromPriorCocktail: null, changePercentFromAllCocktails: -0.6 } }
     } }
 ];
 const medicationApi = () => ({
   [analysisPath('medications')]: { analysisMeta, analysisData: { medicationEffectiveness: { cocktails: cocktails() } } }
 });
 
-const feedEntry = {
-  type: 'journalentry', journalEntryId: 'entry-3', epoch: Date.UTC(2026, 11, 1, 23, 30) / 1000, userName: 'Dana Cole', caregiverType: 'therapistAba', ...onEntry,
-  shortTitle: 'An ordinary day', summary: 'School, then the park.', detailScore: 0.5, keyMomentScore: 0.66, crisisIntensityScore: 0.6, effectiveStrategiesScore: 0.8
-};
 /** The date this many days ago, as the analysis job stores the last fourteen. */
 const dayBefore = days => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+// Written in the evening, west of UTC: in UTC it is already the next day, and the date is the caregiver's.
+const feedEntry = {
+  type: 'journalentry', journalEntryId: 'entry-3', entryDate: dayBefore(4), epoch: Date.parse(`${dayBefore(3)}T01:30:00Z`) / 1000, userName: 'Dana Cole', caregiverType: 'therapistAba', ...onEntry,
+  shortTitle: 'An ordinary day', summary: 'School, then the park.', detailScore: 0.5, keyMomentScore: 0.66, crisisIntensityScore: 0.6, effectiveStrategiesScore: 0.8
+};
 const daysSince = epoch => Math.floor((Date.now() / 1000 - epoch) / 86400);
 const daysTakenNow = () => daysSince(Date.UTC(2026, 10, 10) / 1000) + 1;
 
@@ -138,14 +143,14 @@ export const TOOL_ANSWERS = [
   {
     tool: 'list_journal_entries', args: { timeRange: 'last_14_days' },
     api: { 'GET /v1/feed/:childId': { items: [feedEntry, { type: 'milestone', epoch: feedEntry.epoch, title: 'Not a journal entry' }], nextOffset: null } },
-    query: { limit: '35', offset: '0' },
+    query: { limit: '50', offset: '0' },
+    // No time zone is stored with this approval, so no day count is given and today is the UTC date.
     get answer() {
       return {
-        childName: CHILD_NAME, totalResults: 1,
-        results: [{ journalEntryId: 'entry-3', date: '2026-12-01', daysAgo: daysSince(feedEntry.epoch), authorName: 'Dana Cole', summary: 'An ordinary day', excerpt: 'School, then the park.',
+        childName: CHILD_NAME, timeRange: 'last_14_days', dateRange: { startDate: dayBefore(13), endDate: dayBefore(0) }, totalResults: 1, showing: 1, hasMore: false,
+        results: [{ journalEntryId: 'entry-3', date: dayBefore(4), daysAgo: null, authorName: 'Dana Cole', summary: 'An ordinary day', excerpt: 'School, then the park.',
           detailLevel: 'Moderate detail (0.50/1.0)', momentSignificance: 'Notable key moment (0.66/1.0)', crisisLevel: 'Elevated situation (0.60/1.0)', effectiveStrategies: 'Highly effective strategies (0.80/1.0)' }],
-        hasMore: false, nextOffset: null, message: 'Found 1 entries for last_14_days.', timeRange: 'last_14_days',
-        note: 'Showing the 35 most recent journal entries (feed-based, chronological order).'
+        message: '1 journal entries are dated in this range, and this answer gives 1 of them. Use journal entry IDs for full details.'
       };
     }
   },
@@ -162,6 +167,7 @@ export const TOOL_ANSWERS = [
       childName: CHILD_NAME, totalResults: 7,
       results: [{ journalEntryId: 'entry-1', date: '2026-11-08', daysAgo: null, authorName: 'Ruth Thompson', summary: 'A calm supper', matchingChunk: 'Supper went well', relevanceScore: 83,
         detailLevel: 'High detail (0.80/1.0)', crisisLevel: 'Elevated situation (0.60/1.0)' }],
+      _totalResultsNote: 'totalResults counts only the entries among the closest matches this search looked at. It is not how many entries are about the subject.',
       pagination: { total: 7, limit: 5, offset: 0 }, message: `Found 1 relevant entries. Use journal entry IDs for full details. ${SCORING}`
     }
   },
@@ -228,16 +234,17 @@ export const TOOL_ANSWERS = [
     tool: 'get_behavior_analysis', args: month,
     api: {
       [analysisPath('behaviorGoals')]: { analysisMeta, analysisData: { overallBehavior, behaviorGoals: [
-        { goalId: 'goal-1', name: 'Stayed Calm', averageScore: 3.4, previousPeriodScore: 3, scoreChange: 0.4, whatWorks: [impact('#VisualTimer', 3.8, 6, 12)], whatNotWorks: [impact('#LoudRoom', 2.2, 4, -35)] },
+        { goalId: 'goal-1', name: 'Stayed Calm', averageScore: 3.4, previousPeriodScore: 3, scoreChange: 0.4, whatWorks: [goalLink('#VisualTimer', 3.8, 6, 0.12)], whatNotWorks: [goalLink('#LoudRoom', 2.2, 4, -0.35)] },
         { goalId: 'goal-2', name: 'Waited patiently', archived: true, averageScore: 2.5, previousPeriodScore: 2.6, scoreChange: -0.1 }
       ] } },
       'GET /v1/children/:childId/goals': [{ goalId: 'goal-1', name: 'Stayed Calm' }]
     },
     answer: {
       ...month, childName: CHILD_NAME, dateRange: PERIOD, previousPeriodDateRange: PREVIOUS_PERIOD, overallBehavior: OVERALL,
+      _correlationNote: "correlationWithGoalScore runs from -1 to 1 and says how closely a hashtag goes with the goal's scores: above 0 with better scores, below 0 with worse ones, and near 0 hardly at all. It is not a percentage or an amount of change, and it does not show that one causes the other.",
       behaviorGoalAnalysis: [
         { goalName: 'Stayed Calm', averageScore: 3.4, previousScore: 3, scoreChange: 0.4, _previousScoreNote: PREVIOUS_SCORE,
-          whatWorks: [{ hashtag: '#VisualTimer', averageScore: 3.8, occurrences: 6, impactVsAverage: '+12%' }], whatNotWorks: [{ hashtag: '#LoudRoom', averageScore: 2.2, occurrences: 4, impactVsAverage: '-35%' }] },
+          whatWorks: [{ hashtag: '#VisualTimer', averageScore: 3.8, occurrences: 6, correlationWithGoalScore: 0.12 }], whatNotWorks: [{ hashtag: '#LoudRoom', averageScore: 2.2, occurrences: 4, correlationWithGoalScore: -0.35 }] },
         { goalName: 'Waited patiently', archived: true,
           _archivedNote: 'This goal has been archived: it is no longer tracked on new journal entries, and it appears only because this time range has ratings for it.',
           averageScore: 2.5, previousScore: 2.6, scoreChange: -0.1, _previousScoreNote: PREVIOUS_SCORE, whatWorks: [], whatNotWorks: [] }
@@ -248,11 +255,12 @@ export const TOOL_ANSWERS = [
     tool: 'get_medication_analysis', args: month, get api() { return medicationApi(); },
     get answer() { return {
       ...month, childName: CHILD_NAME, dateRange: PERIOD, _scoreRange: BEHAVIOR_SCALE,
+      _medicationHistoryNote: 'medicationHistory covers the whole medication history on record, so that combinations can be compared. The time range asked for does not limit it: use startDate and endDate to see when each was taken.',
       medicationHistory: [
         // Still taken, so its days run through today, past the analysis
         { cocktailId: 'cocktail-now', durationDays: daysTakenNow(), startDate: '11/10/2026', endDate: 'Currently taking', averageBehaviorScore: 3.2, comparedToPrevious: '+19%', comparedToAll: '+9%',
           medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg' }], daysWithObservations: 18, dataCoveragePercentage: '72%' },
-        { cocktailId: 'cocktail-old', durationDays: 101, startDate: '8/1/2026', endDate: '11/9/2026', averageBehaviorScore: 2.7, comparedToPrevious: '-4%', comparedToAll: '-8%',
+        { cocktailId: 'cocktail-old', durationDays: 101, startDate: '6/1/2026', endDate: '9/9/2026', averageBehaviorScore: 2.7, comparedToPrevious: '-4%', comparedToAll: '-8%',
           medications: [{ name: 'Melatonin', totalDosage: 3, unit: 'mg' }], daysWithObservations: 60, dataCoveragePercentage: '59%' }
       ]
     }; }
@@ -265,8 +273,9 @@ export const TOOL_ANSWERS = [
       medications: [{ name: 'Guanfacine', totalDosage: 2, unit: 'mg', medicationPhase: 'Titration', dosageChange: '+1 mg',
         dosageBreakdown: { morning: { amount: 1, unit: 'mg' }, midday: null, evening: { amount: 1, unit: 'mg' }, totalDailyDosage: 2 } }],
       daysWithObservations: 18, dataCoveragePercentage: '72%', totalBehaviorScores: 44,
-      behaviorConcepts: [{ hashtag: '#SelfRegulation', occurrenceCount: 7, ratePerJournalEntry: 35, changeFromPrior: '+50%', changeFromAll: '+20%' }],
-      incidents: [{ hashtag: '#Meltdown', occurrenceCount: 2, ratePerJournalEntry: 10, changeFromPrior: '-60%', changeFromAll: 'N/A' }]
+      _hashtagTrendsNote: 'percentOfJournalDays is the share of days with journal entries, while on this combination, on which the hashtag was seen. changeFromPrior and changeFromAll are how much higher (+) or lower (-) that share is than on the combination before and than the average across the combinations it was seen on, as a percentage of the earlier or average share: from 10% of days to 15% is +50%.',
+      behaviorConcepts: [{ hashtag: '#SelfRegulation', occurrenceCount: 7, percentOfJournalDays: '35%', changeFromPrior: '+50%', changeFromAll: '+0%' }],
+      incidents: [{ hashtag: '#Meltdown', occurrenceCount: 2, percentOfJournalDays: '10%', changeFromPrior: 'N/A: on the combination before, it was seen too rarely to compare or no days had journal entries', changeFromAll: '-60%' }]
     }
   },
   {
@@ -274,6 +283,7 @@ export const TOOL_ANSWERS = [
     answer: {
       ...month, childName: CHILD_NAME, _badgeScoreRange: 'Badge scores range from 0 to 1, with 0.7+ required to earn a badge. Higher scores indicate stronger confidence in that category.',
       _behaviorScoreRange: BEHAVIOR_SCALE, dateRange: PERIOD, journalStats: { totalEntries: 21, averageEntriesPerDay: 0.7 },
+      totalNotableEntries: 2, showing: 2, hasMore: false,
       notableEntries: [
         { journalEntryId: 'entry-2', date: '2026-11-20', title: 'First full sentence', summary: 'Maya asked for juice in a full sentence.', behaviorScore: 3.8, authorName: 'Ruth Thompson',
           badges: { keyMoment: 0.92, cute: 0.75, funny: 0.71, turnaround: 0.72, crazy: 0.73 } },
@@ -283,9 +293,10 @@ export const TOOL_ANSWERS = [
     }
   },
   {
-    tool: 'get_hashtag_analysis', args: { hashtagType: 'Place', ...month }, api: { [analysisPath('journal')]: journalAnalysis },
+    tool: 'get_hashtag_analysis', args: { hashtagType: 'Place', ...month, includeExamples: true }, api: { [analysisPath('journal')]: journalAnalysis },
     answer: {
-      ...month, childName: CHILD_NAME, hashtagType: 'Place', dateRange: PERIOD,
+      ...month, childName: CHILD_NAME, hashtagType: 'Place', dateRange: PERIOD, totalHashtags: 1, showing: 1, hasMore: false,
+      _percentageImpactNote: 'percentageImpact is how far the average behavior score of entries with the hashtag is above (+) or below (-) overallAverageScore, the average of all entries, in percent.',
       hashtagsByType: [{ type: 'Place', hashtags: [{ tag: '#Park', occurrences: 4, averageBehaviorScore: 3.6, overallAverageScore: 3.13, percentageImpact: 15,
         exampleJournalEntries: [{ journalEntryId: 'entry-1', date: '2026-11-08', title: 'A calm supper', summary: 'Supper went well.', behaviorScore: 3.4, authorName: 'Ruth Thompson' }] }] }]
     }

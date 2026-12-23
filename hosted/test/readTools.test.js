@@ -62,12 +62,19 @@ describe('Hosted tools: what Claude can read and send', function () {
   for (const mode of MODES) {
     describe(mode === 'legacy' ? 'on the earlier protocol' : 'on the 2026-07-28 protocol', function () {
       it('AC-TOOLS-01, AC-BOUNDARY-06: every tool that reads the child\'s record gives its answer, and no other field', async function () {
-        // The parent's date is yesterday or today by the function's clock. Only the day count of a search may follow it.
-        const { family } = await parent({ timeZone: 'Pacific/Pago_Pago' });
+        // A zone whose date is not the function's own (UTC) date at this moment. Only the day counts of a search and
+        // of the journal list, and the days that list covers, may follow it.
+        const timeZone = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago';
+        const { family } = await parent({ timeZone });
         const answers = await Promise.all(TOOL_ANSWERS.map(({ tool, args }) => stand.ask(family, tool, args, mode)));
-        const found = answers[TOOL_ANSWERS.findIndex(({ tool }) => tool === 'search_journal_entries')].results[0];
-        expect(found.daysAgo).to.be.a('number');
-        found.daysAgo = null;
+        const answerOf = name => answers[TOOL_ANSWERS.findIndex(({ tool }) => tool === name)];
+        for (const { results: [found] } of [answerOf('search_journal_entries'), answerOf('list_journal_entries')]) {
+          expect(found.daysAgo).to.be.a('number');
+          found.daysAgo = null;
+        }
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+        expect(answerOf('list_journal_entries').dateRange.endDate).to.equal(today);
+        answerOf('list_journal_entries').dateRange = TOOL_ANSWERS.find(({ tool }) => tool === 'list_journal_entries').answer.dateRange;
         TOOL_ANSWERS.forEach(({ tool, answer }, index) => expect(answers[index], tool).to.deep.equal(answer));
         for (const detail of LEAKED) expect(JSON.stringify(answers), detail).to.not.include(detail);
         const asked = path => stand.sent(family).find(request => request.path.endsWith(path));
