@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import { refusalMessage, UNCONFIRMED_AT_END } from '../importApi.js';
 import { ImportBusyError, ImportStateError, sha256 } from '../importRequests.js';
@@ -86,7 +85,6 @@ export class AddEmailJournalEntriesTool {
   }
 
   async execute(args, session, call) {
-    assertToolAllowed(this.context.allowedTools, this.constructor.definition.name);
     return startingOverWhenBusy(() => this.run(args, session, call));
   }
 

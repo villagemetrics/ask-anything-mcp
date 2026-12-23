@@ -1,4 +1,3 @@
-import { assertToolAllowed } from '../../lib/toolAccess.js';
 import { createLogger } from '../../utils/logger.js';
 import * as identity from '../identity.js';
 import { refusalMessage } from '../importApi.js';
@@ -70,7 +69,6 @@ export class CheckEmailImportsTool {
   }
 
   async execute(args, session, call) {
-    assertToolAllowed(this.context.allowedTools, this.constructor.definition.name);
     return startingOverWhenBusy(() => this.run(args, session, call));
   }
 

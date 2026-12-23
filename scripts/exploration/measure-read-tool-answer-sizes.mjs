@@ -37,8 +37,6 @@ const registry = new ToolRegistry(sessions, { tokenType: 'auth', authToken: proc
 // HTTP body, which is a JSON string inside the Lambda response.
 const sentSize = text => Buffer.byteLength(JSON.stringify(JSON.stringify({ content: [{ type: 'text', text }] })), 'utf8');
 
-const today = new Date().toISOString().slice(0, 10);
-const yearAgo = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
 const rows = [];
 async function measure(child, tool, args, label = '') {
   try {
@@ -66,8 +64,7 @@ for (const [index, child] of children.entries()) {
   await measure(name, 'get_date_range_metadata', {});
   const entries = await measure(name, 'list_journal_entries', { timeRange: 'last_60_days' });
   const query = 'everything that happened at home, at school and in therapy';
-  await measure(name, 'search_journal_entries', { query, limit: 50 }, 'conversational, limit 50');
-  await measure(name, 'search_journal_entries', { query, limit: 360, mode: 'insight_evidence', startDate: yearAgo, endDate: today }, 'insight_evidence, limit 360');
+  await measure(name, 'search_journal_entries', { query, limit: 50 }, 'limit 50');
   for (const tool of ['get_overview_analysis', 'get_behavior_analysis', 'get_medication_analysis', 'list_notable_journal_entries']) {
     await measure(name, tool, { timeRange: LONGEST }, LONGEST);
   }
