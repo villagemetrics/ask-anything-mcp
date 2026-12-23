@@ -114,6 +114,20 @@ describe('Medication tools', function () {
       ]);
     });
 
+    it('call only the next dose current when one lasted only the day the next one started, but both when both did', async () => {
+      const five = entry('Zinc', { pm: mg(5) }, '2026-11-03', '2026-11-03');
+      expect(await doses([five, entry('Zinc', { pm: mg(7) }, '2026-11-03')])).to.deep.equal([
+        ['Zinc', 'Currently taking', '11/3/2026', null, 49], ['Zinc', 'Ended', '11/3/2026', '11/3/2026', 0]
+      ]);
+      const onlyToday = amount => entry('Zinc', { pm: mg(amount) }, TODAY, TODAY);
+      expect(await doses([onlyToday(5), entry('Zinc', { pm: mg(7) }, TODAY)])).to.deep.equal([
+        ['Zinc', 'Currently taking', '12/21/2026', null, 1], ['Zinc', 'Ended', '12/21/2026', '12/21/2026', 0]
+      ]);
+      expect(await doses([onlyToday(5), onlyToday(7)])).to.deep.equal([
+        ['Zinc', 'Currently taking', '12/21/2026', '12/21/2026', 1], ['Zinc', 'Currently taking', '12/21/2026', '12/21/2026', 1]
+      ]);
+    });
+
     it('call a dose current on its last day and one with no first day, but not one that ended yesterday', async () => {
       expect(await doses([entry('Zinc', { am: mg(1) }, '2026-12-01', TODAY), entry('Iron', { am: mg(1) }, '2026-12-02', '2026-12-20'), entry('Melatonin', { pm: mg(1) }, null)])).to.deep.equal([
         ['Iron', 'Ended', '12/2/2026', '12/20/2026', 19], ['Zinc', 'Currently taking', '12/1/2026', '12/21/2026', 21], ['Melatonin', 'Currently taking', null, null, null]

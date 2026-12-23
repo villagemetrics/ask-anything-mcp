@@ -36,7 +36,8 @@ export const dosageByTime = dosages => ({
 /**
  * Every dose in the history, newest first, saying which are taken now. An entry counts from its first
  * day through its last. When one ends on the day another of the same medication starts, only the newer
- * counts that day. An entry with no first day was recorded before days were.
+ * counts that day, unless both started and ended on it. So a dose that lasted only the day the next one
+ * started has ended, after 0 days. An entry with no first day was recorded before days were.
  * @param {Array<Object>} entries - The entries as the API lists them
  * @param {string} now - Today, YYYY-MM-DD
  * @returns {Array<Object>} Each with `name`, the newest entry's; `status`; `startDate` and `endDate`,
@@ -57,15 +58,17 @@ export function describeDoses(entries, now) {
     const dosages = dosageByTime(entry.dosages);
     if (!Object.values(dosages).some(Boolean)) return [];
     const medication = byMedication.get(medicationNameKey(entry.name));
-    const handedOver = entry.endDate && starts(entry) < entry.endDate && medication.some(other => other.startDate === entry.endDate);
+    const handedOver = entry.endDate && medication.some(other =>
+      other.startDate === entry.endDate && (starts(entry) < entry.endDate || other.endDate !== entry.endDate));
     const lastDay = handedOver ? new Date(Date.parse(entry.endDate) - DAY).toISOString().slice(0, 10) : entry.endDate;
+    const endDate = lastDay && lastDay < starts(entry) ? entry.startDate : lastDay;
     const status = starts(entry) > now ? 'Planned, not started yet' : lastDay && lastDay < now ? 'Ended' : 'Currently taking';
     const countedThrough = { Ended: lastDay, 'Currently taking': now }[status];
     return [{
       name: medication[medication.length - 1].name,
       status,
       startDate: entry.startDate ? formatDay(entry.startDate) : null,
-      endDate: lastDay ? formatDay(lastDay) : null,
+      endDate: endDate ? formatDay(endDate) : null,
       durationDays: entry.startDate && countedThrough ? daysThrough(entry.startDate, countedThrough) : null,
       dosages
     }];
