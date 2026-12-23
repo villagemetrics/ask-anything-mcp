@@ -1,4 +1,5 @@
 import { createLogger } from '../utils/logger.js';
+import { takePage } from '../utils/answerPage.js';
 import { daysThrough, describeDoses, dosageByTime, formatDay, today } from '../utils/medicationHistory.js';
 
 const logger = createLogger('AnalysisDataTransformer');
@@ -196,6 +197,13 @@ export function transformOverviewAnalysis(rawData, childName, timeRange) {
 }
 
 /**
+ * A hashtag linked to a goal's scores. The analysis's percentageImpact is this same correlation times
+ * 100, not a percentage of anything, so only the correlation is given.
+ */
+const describeGoalLink = ({ hashtag, averageScore, occurrences, correlation }) =>
+  ({ hashtag, averageScore, occurrences, correlationWithGoalScore: correlation });
+
+/**
  * Transform behavior goals analysis data for LLM consumption
  */
 export function transformBehaviorAnalysis(rawAnalysisData, rawGoalsData, childName, timeRange) {
@@ -246,6 +254,7 @@ export function transformBehaviorAnalysis(rawAnalysisData, rawGoalsData, childNa
 
   // Simplify behavior goal analysis (remove unnecessary fields from whatWorks/whatNotWorks)
   if (rawAnalysisData?.analysisData?.behaviorGoals) {
+    result._correlationNote = "correlationWithGoalScore runs from -1 to 1 and says how closely a hashtag goes with the goal's scores: above 0 with better scores, below 0 with worse ones, and near 0 hardly at all. It is not a percentage or an amount of change, and it does not show that one causes the other.";
     result.behaviorGoalAnalysis = rawAnalysisData.analysisData.behaviorGoals.map(goal => ({
       goalName: goal.name,
       // Archived goals appear in the analysis only for ranges that contain ratings for them
@@ -257,18 +266,8 @@ export function transformBehaviorAnalysis(rawAnalysisData, rawGoalsData, childNa
       previousScore: goal.previousPeriodScore,
       scoreChange: goal.scoreChange,
       _previousScoreNote: "previousScore is the average for the prior period shown in previousPeriodDateRange",
-      whatWorks: goal.whatWorks?.map(item => ({
-        hashtag: item.hashtag,
-        averageScore: item.averageScore,
-        occurrences: item.occurrences,
-        impactVsAverage: `${item.percentageImpact >= 0 ? '+' : ''}${item.percentageImpact}%`
-      })) || [],
-      whatNotWorks: goal.whatNotWorks?.map(item => ({
-        hashtag: item.hashtag,
-        averageScore: item.averageScore,
-        occurrences: item.occurrences,
-        impactVsAverage: `${item.percentageImpact >= 0 ? '+' : ''}${item.percentageImpact}%`
-      })) || []
+      whatWorks: goal.whatWorks?.map(describeGoalLink) || [],
+      whatNotWorks: goal.whatNotWorks?.map(describeGoalLink) || []
     }));
   }
 
@@ -289,7 +288,10 @@ export function transformBehaviorAnalysis(rawAnalysisData, rawGoalsData, childNa
 }
 
 /** A share as a signed percentage, or undefined, which leaves it out, when there was nothing to compare. */
-const asChange = share => (typeof share === 'number' ? `${share >= 0 ? '+' : ''}${Math.round(share * 100)}%` : undefined);
+export const asChange = share => (typeof share === 'number' ? `${share >= 0 ? '+' : ''}${Math.round(share * 100)}%` : undefined);
+
+// The medication analysis compares every combination on record, so a time range does not narrow it.
+const WHOLE_HISTORY = 'medicationHistory covers the whole medication history on record, so that combinations can be compared. The time range asked for does not limit it: use startDate and endDate to see when each was taken.';
 
 /**
  * The days and scores of one period on the same medications, as both medication tools give them. Only
@@ -326,6 +328,7 @@ export function transformMedicationAnalysis(rawAnalysisData, medications, childN
     return {
       timeRange,
       childName,
+      _medicationHistoryNote: WHOLE_HISTORY,
       medicationHistory,
       message: `Found ${takenNow.size} current medications but no analysis data available for ${childName} in the ${timeRange} period.`
     };
@@ -349,6 +352,7 @@ export function transformMedicationAnalysis(rawAnalysisData, medications, childN
     
     const cocktails = rawAnalysisData.analysisData.medicationEffectiveness?.cocktails;
     if (Array.isArray(cocktails)) {
+      result._medicationHistoryNote = WHOLE_HISTORY;
       const mostRecentFirst = [...cocktails].sort((a, b) => new Date(b.startDate) - new Date(a.startDate));
       result.medicationHistory = mostRecentFirst.map(combo => ({
         cocktailId: combo.cocktailId, // Keep for detailed analysis tool
@@ -380,8 +384,10 @@ export function transformMedicationAnalysis(rawAnalysisData, medications, childN
 
 /**
  * Transform journal analysis data (key moments and events) for LLM consumption
+ *
+ *   transformJournalAnalysis(raw, 'Maya', 'last_30_days', { limit: 20, offset: 20 });   // the second twenty notable entries
  */
-export function transformJournalAnalysis(rawData, childName, timeRange) {
+export function transformJournalAnalysis(rawData, childName, timeRange, { limit, offset }) {
   if (!rawData) {
     return {
       timeRange,
@@ -418,7 +424,7 @@ export function transformJournalAnalysis(rawData, childName, timeRange) {
   // Add key moments
   if (rawData.analysisData?.keyMoments) {
     rawData.analysisData.keyMoments.forEach(moment => {
-      const entryId = moment.journalEntryId || `journal_entry_${moment.date}`;
+      const entryId = moment.id;
       if (!notableEntries.has(entryId)) {
         notableEntries.set(entryId, {
           journalEntryId: entryId,
@@ -477,12 +483,10 @@ export function transformJournalAnalysis(rawData, childName, timeRange) {
     });
   }
   
-  // Convert Map to array and sort by date (most recent first)
-  if (notableEntries.size > 0) {
-    result.notableEntries = Array.from(notableEntries.values())
-      .sort((a, b) => new Date(b.date) - new Date(a.date))
-      .slice(0, 20); // Limit to top 20 most recent notable entries
-  }
+  // Most recent first
+  const mostRecentFirst = Array.from(notableEntries.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+  const { items, paging } = takePage(mostRecentFirst, { limit, offset });
+  Object.assign(result, { totalNotableEntries: mostRecentFirst.length, ...paging, notableEntries: items });
 
   // Calculate final compression stats for debug logging
   const condensedSize = JSON.stringify(result).length;
@@ -502,8 +506,10 @@ export function transformJournalAnalysis(rawData, childName, timeRange) {
 
 /**
  * Transform hashtag analysis data for LLM consumption
+ *
+ *   transformHashtagAnalysis(raw, 'Maya', 'last_365_days', 'Activity', { limit: 25, offset: 0, minOccurrences: 3, includeExamples: false });
  */
-export function transformHashtagAnalysis(rawData, childName, timeRange, hashtagType) {
+export function transformHashtagAnalysis(rawData, childName, timeRange, hashtagType, { limit, offset, minOccurrences, includeExamples }) {
   if (!rawData) {
     return {
       timeRange,
@@ -550,9 +556,19 @@ export function transformHashtagAnalysis(rawData, childName, timeRange, hashtagT
       };
     }
 
+    // The analysis gives each type's hashtags most frequent first
+    const frequentEnough = requestedTypeGroup.hashtags.filter(({ occurrences }) => occurrences >= minOccurrences);
+    const { items, paging } = takePage(frequentEnough, { limit, offset });
+    Object.assign(result, {
+      totalHashtags: requestedTypeGroup.hashtags.length,
+      ...(minOccurrences > 1 && { minOccurrences, hashtagsWithMinOccurrences: frequentEnough.length }),
+      ...paging,
+      _percentageImpactNote: 'percentageImpact is how far the average behavior score of entries with the hashtag is above (+) or below (-) overallAverageScore, the average of all entries, in percent.'
+    });
+
     result.hashtagsByType = [{
       type: requestedTypeGroup.type,
-      hashtags: requestedTypeGroup.hashtags?.map(hashtag => {
+      hashtags: items.map(hashtag => {
         // Find full hashtag data with example entries from the main hashtags array
         const fullHashtagData = rawData.analysisData?.hashtags?.find(h => h.tag === hashtag.tag);
         
@@ -563,16 +579,18 @@ export function transformHashtagAnalysis(rawData, childName, timeRange, hashtagT
           overallAverageScore: fullHashtagData?.overallAverageScore,
           percentageImpact: hashtag.percentageImpact,
           // Standardized example journal entries (consistent with search results)
-          exampleJournalEntries: fullHashtagData?.exampleEntries?.map(entry => ({
-            journalEntryId: entry.id,
-            date: entry.date,
-            title: entry.title,
-            summary: entry.summary,
-            behaviorScore: entry.behaviorScore,
-            authorName: entry.fullName
-          })) || []
+          ...(includeExamples && {
+            exampleJournalEntries: fullHashtagData?.exampleEntries?.map(entry => ({
+              journalEntryId: entry.id,
+              date: entry.date,
+              title: entry.title,
+              summary: entry.summary,
+              behaviorScore: entry.behaviorScore,
+              authorName: entry.fullName
+            })) || []
+          })
         };
-      }) || []
+      })
     }];
   }
 

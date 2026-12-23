@@ -106,7 +106,7 @@ function getEffectiveStrategies(effectiveStrategiesScore) {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Today's calendar date in a named time zone, as YYYY-MM-DD, or null when it is not a zone the runtime knows. */
-function calendarDateIn(timeZone, now) {
+export function calendarDateIn(timeZone, now) {
   if (typeof timeZone !== 'string' || !timeZone) return null;
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
@@ -125,7 +125,7 @@ function calendarDateIn(timeZone, now) {
  * @param {Date} [reader.now]
  * @returns {number|null} Days ago (0 for today, 1 for yesterday, etc.) or null if invalid
  */
-function calculateDaysAgo(dateString, { timeZone, now = new Date() } = {}) {
+export function calculateDaysAgo(dateString, { timeZone, now = new Date() } = {}) {
   if (!dateString) return null;
   
   try {
@@ -240,6 +240,7 @@ export function transformJournalSearchResults(rawResults, childName, { readerTim
       childName,
       totalResults: rawResults.pagination?.total || transformedResults.length,
       results: transformedResults,
+      _totalResultsNote: 'totalResults counts only the entries among the closest matches this search looked at. It is not how many entries are about the subject.',
       pagination: rawResults.pagination,
       message: `Found ${transformedResults.length} relevant entries. Use journal entry IDs for full details. Scoring fields help you decide which entries to retrieve: detailLevel (always present: Brief/Moderate/High), momentSignificance (≥0.55: Minor/Notable/Major key moment), crisisLevel (≥0.55: Elevated/High intensity/Crisis situation), effectiveStrategies (≥0.55: Helpful/Good/Highly effective strategies).`
     };

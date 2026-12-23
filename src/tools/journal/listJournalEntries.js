@@ -1,26 +1,51 @@
 import { createLogger } from '../../utils/logger.js';
 import { VMApiClient } from '../../clients/vmApiClient.js';
+import { calculateDaysAgo, calendarDateIn } from '../../transformers/journalData.js';
+import { requireWholeNumber, takePage } from '../../utils/answerPage.js';
 
 const logger = createLogger('ListJournalEntriesTool');
+
+const DAYS_IN_RANGE = { last_7_days: 7, last_14_days: 14, last_30_days: 30, last_60_days: 60 };
+const MAX_LIMIT = 40;
+const FEED_PAGE = 50; // Max allowed by the feed API
+const DAY_MS = 24 * 60 * 60 * 1000;
+// The feed is ordered by a UTC moment. It can fall before the entry's date by the two days a caregiver
+// can mark an entry back in the app, and up to one more for the time zone.
+const FEED_ORDER_MARGIN_DAYS = 3;
+
+const asDate = ms => new Date(ms).toISOString().slice(0, 10);
 
 export class ListJournalEntriesTool {
   constructor(sessionManager, apiOptions = {}) {
     this.sessionManager = sessionManager;
+    // As in SearchJournalsTool: the approval's zone from the hosted tools, null when it has none
+    this.readerTimeZone = apiOptions.readerTimeZone;
     this.apiClient = new VMApiClient(apiOptions);
   }
 
   static get definition() {
     return {
       name: 'list_journal_entries',
-      description: 'List recent journal entries chronologically. Returns summary information to help decide which entries need full retrieval with get_journal_entry.',
+      description: 'List the journal entries dated within a time range, newest first. totalResults says how many the range holds, and when hasMore is true, ask again with offset set to nextOffset for the rest. Returns summary information to help decide which entries need full retrieval with get_journal_entry.',
       inputSchema: {
         type: 'object',
         properties: {
           timeRange: {
             type: 'string',
-            enum: ['last_7_days', 'last_14_days', 'last_30_days', 'last_60_days'],
+            enum: Object.keys(DAYS_IN_RANGE),
             default: 'last_30_days',
-            description: 'Time period to retrieve entries from'
+            description: 'Time period to retrieve entries from, ending today'
+          },
+          limit: {
+            type: 'integer',
+            description: `How many entries to return (default: ${MAX_LIMIT})`,
+            minimum: 1,
+            maximum: MAX_LIMIT
+          },
+          offset: {
+            type: 'integer',
+            description: 'How many of the newest entries to skip (default: 0). Use nextOffset from the answer before.',
+            minimum: 0
           }
         }
       }
@@ -28,22 +53,24 @@ export class ListJournalEntriesTool {
   }
 
   /**
-   * Calculate limit based on time range (since feed API doesn't support date filtering)
+   * Every journal entry dated on or after a day, newest first. The feed takes no dates, so its pages
+   * are read until they are past that day.
    * @private
    */
-  _calculateLimitForTimeRange(timeRange) {
-    switch (timeRange) {
-      case 'last_7_days':
-        return 20; // Usually ~2-3 entries per day
-      case 'last_14_days':
-        return 35;
-      case 'last_30_days':
-        return 50; // Max allowed by feed API
-      case 'last_60_days':
-        return 50; // Max allowed by feed API
-      default:
-        return 50; // Default
+  async _entriesSince(childId, startDate) {
+    const readUntilEpoch = Date.parse(startDate) / 1000 - FEED_ORDER_MARGIN_DAYS * DAY_MS / 1000;
+    const entries = new Map(); // By ID: an entry added while pages are read moves others onto the next page
+    let offset = 0;
+    while (offset !== null) {
+      const page = await this.apiClient.listJournalEntries(childId, { limit: FEED_PAGE, offset });
+      for (const entry of page.results) {
+        if (!entry.entryDate) throw new Error('The journal list gave an entry without its date');
+        if (entry.entryDate >= startDate) entries.set(entry.journalEntryId, entry);
+      }
+      offset = page.oldestEpoch < readUntilEpoch ? null : page.nextOffset ?? null;
     }
+    // A stable sort, so entries of one day keep the feed's order
+    return [...entries.values()].sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : 0));
   }
 
   /**
@@ -145,21 +172,12 @@ export class ListJournalEntriesTool {
    * Transform feed entries to list format
    * @private
    */
-  transformFeedToList(response, childName) {
-    if (!response || !response.results) {
-      return {
-        childName,
-        totalResults: 0,
-        results: [],
-        message: 'No journal entries found'
-      };
-    }
-
-    const transformedResults = response.results.map(item => {
+  _describeEntries(entries) {
+    return entries.map(item => {
       const result = {
         journalEntryId: item.journalEntryId,
-        date: new Date(item.epoch * 1000).toISOString().split('T')[0], // Convert epoch to YYYY-MM-DD
-        daysAgo: Math.floor((Date.now() - item.epoch * 1000) / (1000 * 60 * 60 * 24)),
+        date: item.entryDate,
+        daysAgo: calculateDaysAgo(item.entryDate, { timeZone: this.readerTimeZone }),
         authorName: item.userName || 'Unknown',
         summary: item.shortTitle || 'No summary available',
         excerpt: item.summary || 'No excerpt available'
@@ -192,82 +210,36 @@ export class ListJournalEntriesTool {
 
       return result;
     });
-
-    return {
-      childName,
-      totalResults: transformedResults.length,
-      results: transformedResults,
-      hasMore: response.hasMore,
-      nextOffset: response.nextOffset,
-      message: `Found ${transformedResults.length} entries. Use journal entry IDs for full details. Scoring fields help you decide which entries to retrieve: detailLevel (always present: Brief/Moderate/High), momentSignificance (≥0.55: Minor/Notable/Major key moment), crisisLevel (≥0.55: Elevated/High intensity/Crisis situation), effectiveStrategies (≥0.55: Helpful/Good/Highly effective strategies).`
-    };
   }
 
   async execute(args, session) {
-    const { timeRange = 'last_30_days' } = args;
+    const { timeRange = 'last_30_days', limit = MAX_LIMIT, offset = 0 } = args;
+    if (!Object.hasOwn(DAYS_IN_RANGE, timeRange)) {
+      throw new Error(`Invalid time range. Must be one of: ${Object.keys(DAYS_IN_RANGE).join(', ')}`);
+    }
+    requireWholeNumber('limit', limit, 1, MAX_LIMIT);
+    requireWholeNumber('offset', offset, 0);
     
     // Ensure child is selected (stateful - childId comes from session)
     const { childId, childName } = this.sessionManager.getSelectedChild(session.sessionId);
     
     try {
-      const limit = this._calculateLimitForTimeRange(timeRange);
+      const endDate = calendarDateIn(this.readerTimeZone, new Date()) ?? asDate(Date.now());
+      const startDate = asDate(Date.parse(endDate) - (DAYS_IN_RANGE[timeRange] - 1) * DAY_MS);
+      const inRange = await this._entriesSince(childId, startDate);
+      const { items, paging } = takePage(inRange, { limit, offset });
       
-      logger.debug('Listing journal entries from feed', { 
-        childId, 
+      logger.debug('Journal entries listed', { childId, timeRange, totalResults: inRange.length, ...paging });
+      
+      return {
+        childName,
         timeRange,
-        limit
-      });
-      
-      // Call the journal list API endpoint (via feed)
-      const response = await this.apiClient.listJournalEntries(childId, {
-        limit,
-        offset: 0
-      });
-      
-      logger.debug('Journal entries listed', { 
-        childId, 
-        timeRange,
-        resultCount: response.results?.length || 0,
-        totalResults: response.results?.length || 0
-      });
-      
-      // Check for truncation at 100 entries
-      let transformedResponse = response;
-      let truncated = false;
-      let totalFound = response.results?.length || 0;
-      
-      if (response.results && response.results.length > 100) {
-        transformedResponse = {
-          ...response,
-          results: response.results.slice(0, 100)
-        };
-        truncated = true;
-      }
-      
-      // Transform response from feed format to list format
-      const transformed = this.transformFeedToList(transformedResponse, childName);
-      
-      // Add truncation info if needed
-      if (truncated) {
-        transformed.truncated = true;
-        transformed.totalFound = totalFound;
-        transformed.message = `Found ${totalFound} entries for ${timeRange}. Showing first 100. Consider using a shorter timeRange for complete results.`;
-      } else {
-        transformed.message = `Found ${totalFound} entries for ${timeRange}.`;
-      }
-      
-      // Add time range info
-      transformed.timeRange = timeRange;
-      transformed.note = `Showing the ${limit} most recent journal entries (feed-based, chronological order).`;
-      
-      logger.debug('Journal entries transformed', {
-        originalSize: JSON.stringify(response).length,
-        transformedSize: JSON.stringify(transformed).length,
-        truncated,
-        totalFound
-      });
-      
-      return transformed;
+        dateRange: { startDate, endDate },
+        totalResults: inRange.length,
+        ...paging,
+        results: this._describeEntries(items),
+        message: `${inRange.length} journal entries are dated in this range, and this answer gives ${items.length} of them. Use journal entry IDs for full details.`
+      };
       
     } catch (error) {
       logger.error('Failed to list journal entries', { 

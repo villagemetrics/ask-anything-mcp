@@ -1,9 +1,31 @@
 import { createLogger } from '../../utils/logger.js';
 import { VMApiClient } from '../../clients/vmApiClient.js';
-import { describePeriod } from '../../transformers/analysisData.js';
+import { asChange, describePeriod } from '../../transformers/analysisData.js';
 import { dosageByTime } from '../../utils/medicationHistory.js';
 
 const logger = createLogger('GetMedicationDetailedAnalysisTool');
+
+const NO_JOURNAL_DAYS = 'N/A: no days with journal entries on this combination';
+
+/**
+ * How often each hashtag was seen while on one combination, and how that compares. The analysis gives
+ * no rate or change (null) when there is nothing to work one out from, and the answer says why.
+ */
+function describeHashtagTrends(trends, isFirstCombination) {
+  const noPrior = isFirstCombination
+    ? 'N/A: this is the first combination on record'
+    : 'N/A: on the combination before, it was seen too rarely to compare or no days had journal entries';
+  return Object.entries(trends || {}).map(([hashtag, data]) => {
+    const hasRate = typeof data.ratePerJournalEntry === 'number';
+    return {
+      hashtag,
+      occurrenceCount: data.occurrenceCount,
+      percentOfJournalDays: hasRate ? `${Math.round(data.ratePerJournalEntry * 100)}%` : NO_JOURNAL_DAYS,
+      changeFromPrior: hasRate ? asChange(data.changePercentFromPriorCocktail) ?? noPrior : NO_JOURNAL_DAYS,
+      changeFromAll: hasRate ? asChange(data.changePercentFromAllCocktails) ?? 'N/A: no average across combinations to compare with' : NO_JOURNAL_DAYS
+    };
+  });
+}
 
 export class GetMedicationDetailedAnalysisTool {
   constructor(sessionManager, apiOptions = {}) {
@@ -34,7 +56,7 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
           },
           timeRange: {
             type: 'string',
-            description: 'Analysis time period (optional - will use the period covered by this medication combination if not specified)',
+            description: 'Analysis time period (optional, default last_365_days). The details always cover the whole time this medication combination was taken, whatever the time range.',
             enum: ['last_7_days', 'last_30_days', 'last_90_days', 'last_180_days', 'last_365_days']
           }
         },
@@ -138,6 +160,9 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
       };
     }
 
+    const isFirstCombination = !rawAnalysisData.analysisData.medicationEffectiveness.cocktails
+      ?.some(({ startDate }) => new Date(startDate) < new Date(specificCombination.startDate));
+
     const result = {
       cocktailId,
       childName,
@@ -160,29 +185,9 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
       dataCoveragePercentage: `${Math.round((specificCombination.dataCoveragePercentage || 0) * 100)}%`,
       totalBehaviorScores: specificCombination.totalBehaviorScoresAllCaregivers || 0,
       
-      // Behavior concepts from hashtag trends
-      behaviorConcepts: specificCombination.hashtagTrends?.behaviorConcepts ? 
-        Object.entries(specificCombination.hashtagTrends.behaviorConcepts).map(([hashtag, data]) => ({
-          hashtag: hashtag,
-          occurrenceCount: data.occurrenceCount,
-          ratePerJournalEntry: Math.round(data.ratePerJournalEntry * 100),
-          changeFromPrior: data.changePercentFromPriorCocktail ? 
-            `${data.changePercentFromPriorCocktail >= 0 ? '+' : ''}${Math.round(data.changePercentFromPriorCocktail * 100)}%` : 'N/A',
-          changeFromAll: data.changePercentFromAllCocktails ? 
-            `${data.changePercentFromAllCocktails >= 0 ? '+' : ''}${Math.round(data.changePercentFromAllCocktails * 100)}%` : 'N/A'
-        })) : [],
-      
-      // Incidents from hashtag trends  
-      incidents: specificCombination.hashtagTrends?.incidents ? 
-        Object.entries(specificCombination.hashtagTrends.incidents).map(([hashtag, data]) => ({
-          hashtag: hashtag,
-          occurrenceCount: data.occurrenceCount,
-          ratePerJournalEntry: Math.round(data.ratePerJournalEntry * 100),
-          changeFromPrior: data.changePercentFromPriorCocktail ? 
-            `${data.changePercentFromPriorCocktail >= 0 ? '+' : ''}${Math.round(data.changePercentFromPriorCocktail * 100)}%` : 'N/A',
-          changeFromAll: data.changePercentFromAllCocktails ? 
-            `${data.changePercentFromAllCocktails >= 0 ? '+' : ''}${Math.round(data.changePercentFromAllCocktails * 100)}%` : 'N/A'
-        })) : []
+      _hashtagTrendsNote: 'percentOfJournalDays is the share of days with journal entries, while on this combination, on which the hashtag was seen. changeFromPrior and changeFromAll are how much higher (+) or lower (-) that share is than on the combination before and than the average across all combinations, as a percentage of the earlier or average share: from 10% of days to 15% is +50%.',
+      behaviorConcepts: describeHashtagTrends(specificCombination.hashtagTrends?.behaviorConcepts, isFirstCombination),
+      incidents: describeHashtagTrends(specificCombination.hashtagTrends?.incidents, isFirstCombination)
     };
 
     return result;

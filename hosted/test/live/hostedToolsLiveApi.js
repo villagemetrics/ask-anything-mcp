@@ -88,9 +88,10 @@ describe('Hosted tools against the real API', function () {
   }
 
   // The journal list is read from the child's feed, which the journal worker writes once it has
-  // analysed an entry. The worker does not run here, so the feed entry is written as it would be.
+  // analysed an entry. The worker does not run here, so the feed entry is written as it would be for
+  // one the parent marked two days back: ordered by that moment, and filed under today.
   async function addFeedEntry(parent, childId, journalEntryId, summary) {
-    const epoch = Math.floor(Date.now() / 1000);
+    const epoch = Math.floor(Date.now() / 1000) - 2 * 86400;
     const [year, month, day] = today.split('-');
     await api.apiRequire('./utils/s3Utils').putJsonObject(
       `children/${childId}/feed/${year}/${month}/${day}/${epoch}_journalentry_${parent.userId}.json`,
@@ -262,6 +263,9 @@ describe('Hosted tools against the real API', function () {
         // The answers are about real data.
         expect(JSON.parse(answers.list_children).children.map(child => child.fullName)).to.deep.equal(['Noah Rivera']);
         expect(answers.list_journal_entries).to.include(NOAH_NOTE).and.include(noahEntryId);
+        const listed = JSON.parse(answers.list_journal_entries);
+        expect(listed).to.include({ totalResults: 1, showing: 1, hasMore: false });
+        expect(listed.results[0].date).to.equal(today).and.equal(JSON.parse(answers.get_journal_entry).date);
         expect(answers.search_journal_entries).to.be.a('string').and.not.be.empty;
         expect(answers.get_journal_entry).to.include(NOAH_NOTE);
         expect(answers.get_journal_entry_analysis).to.include(noahEntryId);

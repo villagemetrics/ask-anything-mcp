@@ -1,8 +1,14 @@
 import { createLogger } from '../../utils/logger.js';
 import { VMApiClient } from '../../clients/vmApiClient.js';
 import { transformHashtagAnalysis } from '../../transformers/analysisData.js';
+import { requireWholeNumber } from '../../utils/answerPage.js';
 
 const logger = createLogger('GetHashtagAnalysisTool');
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+// Each hashtag's examples are up to two entry summaries, so an answer with examples holds fewer hashtags
+const MAX_LIMIT_WITH_EXAMPLES = 20;
 
 export class GetHashtagAnalysisTool {
   constructor(sessionManager, apiOptions = {}) {
@@ -13,7 +19,7 @@ export class GetHashtagAnalysisTool {
   static get definition() {
     return {
       name: 'get_hashtag_analysis',
-      description: `Get hashtag analysis for a specific category of hashtags, showing patterns, frequency, and impact on behavior scores with example journal entries.
+      description: `Get hashtag analysis for a specific category of hashtags, showing patterns, frequency, and impact on behavior scores, with example journal entries when asked for.
 
 Available hashtag types and what they track:
 - BehaviorConcept: Core behavioral patterns (AttentionSeeking, ControlSeeking, SensorySeeking, etc.)
@@ -41,7 +47,7 @@ Best for answering:
 - "What emotional patterns do we see in the journals?"
 - "Show me examples of specific intervention methods being used"
 
-NOTE: Due to response length, you must specify ONE hashtag type per call. Use multiple calls if you need to compare different types.`,
+NOTE: Due to response length, you must specify ONE hashtag type per call. Use multiple calls if you need to compare different types. The most frequent hashtags come first: totalHashtags says how many there are, and when hasMore is true, ask again with offset set to nextOffset for the rest.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -54,6 +60,26 @@ NOTE: Due to response length, you must specify ONE hashtag type per call. Use mu
             type: 'string',
             description: 'Analysis time period',
             enum: ['last_7_days', 'last_30_days', 'last_90_days', 'last_180_days', 'last_365_days']
+          },
+          limit: {
+            type: 'integer',
+            description: `How many hashtags to return, most frequent first (default: ${DEFAULT_LIMIT}). At most ${MAX_LIMIT_WITH_EXAMPLES} with includeExamples.`,
+            minimum: 1,
+            maximum: MAX_LIMIT
+          },
+          offset: {
+            type: 'integer',
+            description: 'How many of the most frequent hashtags to skip (default: 0). Use nextOffset from the answer before.',
+            minimum: 0
+          },
+          minOccurrences: {
+            type: 'integer',
+            description: 'Leave out hashtags found on fewer entries than this (default: 1, which leaves out none)',
+            minimum: 1
+          },
+          includeExamples: {
+            type: 'boolean',
+            description: 'Add up to two example journal entries to each hashtag (default: false)'
           }
         },
         required: ['hashtagType', 'timeRange']
@@ -62,7 +88,7 @@ NOTE: Due to response length, you must specify ONE hashtag type per call. Use mu
   }
 
   async execute(args, session) {
-    const { hashtagType, timeRange } = args;
+    const { hashtagType, timeRange, limit = DEFAULT_LIMIT, offset = 0, minOccurrences = 1, includeExamples = false } = args;
     
     if (!hashtagType) {
       throw new Error('Hashtag type is required');
@@ -82,6 +108,13 @@ NOTE: Due to response length, you must specify ONE hashtag type per call. Use mu
       throw new Error(`Invalid time range. Must be one of: ${validTimeRanges.join(', ')}`);
     }
 
+    if (typeof includeExamples !== 'boolean') {
+      throw new Error('Invalid includeExamples. Must be true or false.');
+    }
+    requireWholeNumber(includeExamples ? 'limit with includeExamples' : 'limit', limit, 1, includeExamples ? MAX_LIMIT_WITH_EXAMPLES : MAX_LIMIT);
+    requireWholeNumber('offset', offset, 0);
+    requireWholeNumber('minOccurrences', minOccurrences, 1);
+
     // Ensure child is selected (stateful - childId comes from session)
     const { childId, childName } = this.sessionManager.getSelectedChild(session.sessionId);
     
@@ -90,7 +123,7 @@ NOTE: Due to response length, you must specify ONE hashtag type per call. Use mu
       const rawData = await this.apiClient.getAnalysisData(childId, timeRange, 'journal');
       
       // Transform to LLM-friendly format (extracts only hashtag-related data for the specified type)
-      const transformed = transformHashtagAnalysis(rawData, childName, timeRange, hashtagType);
+      const transformed = transformHashtagAnalysis(rawData, childName, timeRange, hashtagType, { limit, offset, minOccurrences, includeExamples });
       
       logger.debug('Hashtag analysis retrieved', { 
         childId, 

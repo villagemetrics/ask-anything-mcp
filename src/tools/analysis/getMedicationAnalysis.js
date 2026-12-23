@@ -13,7 +13,7 @@ export class GetMedicationAnalysisTool {
   static get definition() {
     return {
       name: 'get_medication_analysis',
-      description: `Get detailed medication effectiveness analysis including current and past medications with effectiveness analysis, duration tracking, dosage correlations, and behavioral impact assessment for the selected child. Includes both the medication list and their effectiveness analysis. Only medications marked "Currently taking" are current; all others are past or planned.
+      description: `Get detailed medication effectiveness analysis including current and past medications with effectiveness analysis, duration tracking, dosage correlations, and behavioral impact assessment for the selected child. Includes both the medication list and their effectiveness analysis. Only medications marked "Currently taking" are current; all others are past or planned. The medication history always covers every combination on record, whatever the time range.
       
 Best for answering:
 - "How effective are the current medications?"

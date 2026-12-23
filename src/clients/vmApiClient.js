@@ -219,6 +219,11 @@ export class VMApiClient {
     }
   }
 
+  /**
+   * One page of the feed, reduced to its journal entries.
+   * oldestEpoch is that of the page's last item of any kind, because the feed is newest first, or
+   * undefined for a page with nothing the reader may see.
+   */
   async listJournalEntries(childId, options = {}) {
     try {
       // Use the feed endpoint to get journal entries
@@ -242,7 +247,8 @@ export class VMApiClient {
       return {
         results: journalEntries,
         hasMore: response.data?.nextOffset !== null,
-        nextOffset: response.data?.nextOffset
+        nextOffset: response.data?.nextOffset,
+        oldestEpoch: response.data?.items?.at(-1)?.epoch
       };
     } catch (error) {
       throw error;
