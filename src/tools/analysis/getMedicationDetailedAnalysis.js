@@ -1,5 +1,7 @@
 import { createLogger } from '../../utils/logger.js';
 import { VMApiClient } from '../../clients/vmApiClient.js';
+import { describePeriod } from '../../transformers/analysisData.js';
+import { dosageByTime } from '../../utils/medicationHistory.js';
 
 const logger = createLogger('GetMedicationDetailedAnalysisTool');
 
@@ -62,13 +64,10 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
     try {
       // Get analysis data from API - use timeRange if provided, otherwise get comprehensive data
       const analysisTimeRange = timeRange || 'last_365_days';
-      const [rawAnalysisData, rawMedicationsData] = await Promise.all([
-        this.apiClient.getAnalysisData(childId, analysisTimeRange, 'medication'),
-        this.apiClient.getMedications(childId)
-      ]);
+      const rawAnalysisData = await this.apiClient.getAnalysisData(childId, analysisTimeRange, 'medication');
       
       // Transform to detailed format for the specific cocktail ID
-      const transformed = this.transformMedicationDetails(rawAnalysisData, rawMedicationsData, childName, cocktailId, timeRange);
+      const transformed = this.transformMedicationDetails(rawAnalysisData, childName, cocktailId, timeRange);
       
       logger.debug('Medication details retrieved', { 
         childId, 
@@ -106,7 +105,7 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
   /**
    * Transform medication analysis data for comprehensive detailed analysis of a specific cocktail
    */
-  transformMedicationDetails(rawAnalysisData, rawMedicationsData, childName, cocktailId, timeRange) {
+  transformMedicationDetails(rawAnalysisData, childName, cocktailId, timeRange) {
     if (!rawAnalysisData) {
       return {
         cocktailId,
@@ -142,42 +141,19 @@ Use this tool AFTER using get_medication_analysis to drill down into a specific 
     const result = {
       cocktailId,
       childName,
-      startDate: new Date(specificCombination.startDate).toLocaleDateString(),
-      endDate: new Date(specificCombination.endDate).toLocaleDateString(),
-      durationDays: specificCombination.durationDays,
-      averageBehaviorScore: specificCombination.averageScore,
-      comparedToPrevious: `${specificCombination.scoreChangePercentage >= 0 ? '+' : ''}${Math.round((specificCombination.scoreChangePercentage || 0) * 100)}%`,
-      comparedToAll: `${specificCombination.comparedToAveragePercentage >= 0 ? '+' : ''}${Math.round((specificCombination.comparedToAveragePercentage || 0) * 100)}%`,
+      ...describePeriod(specificCombination),
       _scoreRange: "Behavior scores range from 1 (very challenging day) to 4 (excellent day). Higher scores indicate better behavior.",
       
       // FULL medication details with dosage breakdowns
-      medications: specificCombination.medications?.map(med => {
-        // Try to find detailed dosage info from rawMedicationsData
-        const detailedMedData = rawMedicationsData?.medications?.find(rawMed => 
-          rawMed.name === med.name && 
-          rawMed.startDate <= specificCombination.endDate &&
-          (!rawMed.endDate || rawMed.endDate >= specificCombination.startDate)
-        );
-        
-        return {
-          name: med.name,
-          totalDosage: med.totalDosage,
-          unit: med.unit,
-          medicationPhase: med.medicationPhase || 'Unknown',
-          dosageChange: med.change ? `${med.change >= 0 ? '+' : ''}${med.change} ${med.unit}` : null,
-          
-          // Detailed dosage breakdowns by time of day from raw medication data
-          dosageBreakdown: detailedMedData ? {
-            morning: detailedMedData.dosages?.am || null,
-            midday: detailedMedData.dosages?.midday || null, 
-            evening: detailedMedData.dosages?.pm || null,
-            totalDailyDosage: med.totalDosage || 0
-          } : {
-            totalDailyDosage: med.totalDosage || 0,
-            note: "Detailed AM/midday/PM breakdown not available - showing total only"
-          }
-        };
-      }) || [],
+      medications: specificCombination.medications?.map(med => ({
+        name: med.name,
+        totalDosage: med.totalDosage,
+        unit: med.unit,
+        medicationPhase: med.medicationPhase || 'Unknown',
+        dosageChange: med.change ? `${med.change >= 0 ? '+' : ''}${med.change} ${med.unit}` : null,
+        // totalDailyDosage is null when the times of day use different units, which can't be added
+        dosageBreakdown: { ...dosageByTime(med.dosages), totalDailyDosage: med.totalDosage }
+      })) || [],
       
       // Analytics for this combination
       daysWithObservations: specificCombination.daysWithObservations,
