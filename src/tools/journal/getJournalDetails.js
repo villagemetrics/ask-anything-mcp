@@ -132,9 +132,6 @@ export class GetJournalDetailsTool {
         crazyStoryScore: results.crazyStoryScore || 0
       },
       
-      // Empathy response if applicable
-      empathyResponse: results.empathyResponse || '',
-      
       // Product feedback if any
       productFeedback: results.productFeedback || ''
     };
