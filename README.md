@@ -127,6 +127,15 @@ VM_API_CHECKOUT=../api PRODUCT_CHECKOUT=../product CHROMIUM_PATH=/usr/bin/chromi
 
 The report tools' live checks, and the report proof, read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran.
 
+### Checking What Development Is Running
+
+Each prints one line of JSON, or fails. `revision` is the commit the deployed function was built from. `report-tools` connects as the made-up child's parent and uses every report tool on the deployed function; `apiRevision` is the commit of the API it was talking to. Both need the API checked out beside this repository, with its packages installed.
+
+```bash
+node hosted/check-development-release.js revision --environment dev
+node hosted/check-development-release.js report-tools --environment dev
+```
+
 ### Generate Example Responses
 
 Generate reference documentation with example responses from the tools, read as the parent whose `VM_AUTH_TOKEN` you set:
