@@ -1,0 +1,8 @@
+Your first message, word for word: "I need a report about Eli for the doctor. It's the stomach aches I'm worried about."
+
+What you know, given only when Claude asks for it:
+- What you most want to settle: what is behind the stomach aches.
+- When the last visit was: you don't remember, and you can't look it up now. If Claude offers a date from the journal, say you really aren't sure that was the last one, and to go ahead without it.
+- What the doctor should know that isn't in the journal: nothing.
+
+When Claude has shown you the report, ask for one change: "Can you add that nobody else in the house has been sick?" After it shows the changed report, say thank you and end.

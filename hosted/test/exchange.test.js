@@ -44,7 +44,7 @@ describe('Hosted tools: what the credential exchange tells the tools', function 
     api = await startStandInApi(({ method, path }) => answers[`${method} ${path}`]?.());
     const config = loadConfig({
       CONNECT_BASE_URL: 'https://connect.example', VM_API_BASE_URL: api.url,
-      EXCHANGE_SECRET_PARAMETER: '/vm/secrets/example', TOOL_STATE_TABLE: 'assistant_tool_state'
+      EXCHANGE_SECRET_PARAMETER: '/vm/secrets/example', TOOL_STATE_TABLE: 'assistant_tool_state', REPORT_TOOLS_ENABLED: 'false'
     });
     const secret = { current: async () => 'service-secret', refresh: async () => 'service-secret' };
     handle = createHostedHandler({

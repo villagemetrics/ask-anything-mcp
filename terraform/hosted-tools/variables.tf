@@ -41,3 +41,8 @@ variable "reserved_concurrency" {
 variable "log_retention_days" {
   type = number
 }
+
+variable "report_tools_enabled" {
+  type        = bool
+  description = "Whether Claude is offered the report guides and the tools behind them. False in production until its release step"
+}

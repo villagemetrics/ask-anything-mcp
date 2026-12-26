@@ -32,6 +32,7 @@ import { hostedLive, TABLE } from './hostedLiveHarness.js';
 const ENDED = 'This VillageMetrics connection has ended. Choose Connect again in Claude.';
 const NO_CHILD = 'No child selected. Please use the "select_child" tool first.';
 const PACKAGE_TOOLS = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }).getToolDefinitions();
+const REPORT_TOOLS = ['get_report_guide', 'read_journal_entries', 'get_day_scores', 'get_medicine_history', 'check_comparisons'];
 const ERAS = [['legacy', 'the earlier protocol'], ['auto', 'the 2026-07-28 protocol']];
 
 describe('Hosted tools against the real API', function () {
@@ -209,10 +210,10 @@ describe('Hosted tools against the real API', function () {
         // A selection belongs to the approval, so the one the other protocol's run made is cleared.
         await documents.send(new DeleteCommand({ TableName: TABLE, Key: pointerKey(await connectionIdOf(sam)) }));
         const hosted = await claude(sams, mode);
-        // The package's own tools, unchanged, and email import after them.
+        // The package's own tools, unchanged, then email import, then the report tools.
         const offered = await hosted.tools();
-        expect(offered.filter(tool => !EMAIL_IMPORT_TOOL_NAMES.includes(tool.name))).to.deep.equal(PACKAGE_TOOLS);
-        expect(offered.map(tool => tool.name).filter(name => EMAIL_IMPORT_TOOL_NAMES.includes(name))).to.deep.equal(EMAIL_IMPORT_TOOL_NAMES);
+        expect(offered.slice(0, PACKAGE_TOOLS.length)).to.deep.equal(PACKAGE_TOOLS);
+        expect(offered.slice(PACKAGE_TOOLS.length).map(tool => tool.name)).to.deep.equal([...EMAIL_IMPORT_TOOL_NAMES, ...REPORT_TOOLS]);
         expect(JSON.stringify(await hosted.tools())).to.not.match(DEVICE_INSTRUCTION);
 
         const month = { timeRange: 'last_30_days' };

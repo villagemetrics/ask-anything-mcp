@@ -1,0 +1,103 @@
+THIS REPORT: A VISIT WITH THE DOCTOR
+
+The reader is the child's doctor, who may have one minute before walking in. Page one alone must be enough.
+
+Questions to ask
+{{questions}}
+
+Before the first question, call get_medicine_history and read the newest page of entries. For question 1, offer the newest change of medicine or dose, when there is one, and one or two things the newest entries mention most. For question 2, search the journal for a visit and offer its date. A search can miss one, so when it finds none, read the entries of the last four months before you ask, and offer the visit they mention. For question 3, offer something the records show the doctor may not know, such as a medicine from someone else. "Nothing" is a fine answer.
+
+If the parent isn't sure what to settle
+When no medicine changed in the last three months, ask question 2 first, because it decides the dates. Read the entries for the dates below. Then say what stands out, three or four things with their counts, such as "Hitting came up in 9 of 41 entries before May 1 and 3 of 44 since". Include what got better and what got harder. The parent picks one, or has the report cover them all.
+
+Which dates
+The report covers the time since the last visit. With no visit date, it covers the last three months, and the page never says "since the last visit". Find out what to compare over that time:
+- A medicine or dose changed in it: the time since the newest change, against the full two months before that change.
+- Nothing changed in it: all of that time, against the same length of time just before it.
+- When another medicine stopped or changed inside the two months before, say so under the counts, such as "Medicine B was still taken until Mar 12".
+- "Now" always ends today. Only the parent's question can change these dates. A question about a dose, such as whether it should go up, doesn't. If they ask about an older change of medicine, use the time since that change, against the two months before it.
+Write real dates on the page.
+
+What to call
+1. get_medicine_history, every page.
+2. read_journal_entries for both sides, every page, within the 300 rule above.
+3. get_day_scores once for each side. Two calls, so that no week holds days from both.
+4. check_comparisons, with every count you compare. Add averages when a row below says so.
+
+Which numbers
+- The average day after a change of medicine comes from get_medicine_history: the current stretch is "now", and the newest earlier stretch on any medicine is "before". Use their average, entries and dates in the headline, the picture and the title, and name the medicines of each. Never use the two months for this.
+- If either of those has no percentage, send the two stretches' dates to check_comparisons and use its answer.
+- If no medicine came before, say it is the first on record, so there is no earlier one to compare with. Show dashes for both medicine comparisons. "Before" is then the two months before it, compared through check_comparisons.
+- If no medicine changed over the dates, compare the two sets of dates through check_comparisons, and use its averages, percent and word in the headline and the picture, with both sets of dates. Say in the first sentences that no medicine changed, and since when. When the question is a dose, use "Medicines, now and before", as in part 6 of the one page below, in place of the Before and Now cards. Every row there keeps its own stretch's dates, average and percentages. Never put a stretch's percentages beside averages for other dates.
+- The two medicine percentages are comparedWithPrior and comparedWithAll of each stretch, shown exactly as given, with why beside a gray one.
+- Every other average, such as each side of the weekly chart or one person's, is given with its dates and words, and is never called better or worse.
+- Say when a medicine started from started. Add doseSince when it is different. If started is null, say the start date isn't on record.
+- changedSinceAnalysis is true: tell the parent, and say on the page, that the newest changes aren't in the comparisons yet. End the current stretch on through, and show its average and percentages only with that stretch's own medicines and dates. List what is new in takingNow apart from them, with its start date and no average or percentage.
+- comparisons is "not_ready": list the medicines and dates, and say the comparisons aren't ready yet. "no_scores": say there are no scores to compare.
+- comparisons is "no_medicines": leave out the medicine parts. Give the average day now and before through check_comparisons. In their place write: "VillageMetrics has no record of [the child's name] taking a medicine. There may be some, so please ask us." List any the parent named as added by the family.
+
+A medicine the parent wants left out
+Before you leave one out, tell the parent plainly: anyone who prescribes needs to know every medicine, because a new one may not mix with it. Tell them too that the medicine history and every comparison between medicines will go with it. Then ask if they still want it left out. If they do:
+- List the other medicines taken now, and when each started.
+- Leave out the medicine history, the before and now cards, the two medicine percentages, the change line in the chart, and any comparison of the time before and after a change of any medicine, counts included. Averages can show by calendar month, from byMonth, with no better or worse: draw them as the weekly chart, one dot for each month in one color, with no line for a change. Counts can cover the whole period, with nothing compared.
+- Still say that a pattern isn't proof of a cause, and name what else changed, such as a new school or aide, with dates.
+- The title, the questions and the text must not point to a gap.
+- Keep the line about medicines below.
+
+The line about medicines
+Every doctor report says it, right under the medicines: "These medicines come from VillageMetrics. There may be others, so please ask us." If the family added any, list them and say "[name], added by the family".
+
+The line about earlier medicines
+Every report of one page that has the medicine table says it, right under the table: "Tried before: Medicine C 10 mg (Nov 2, 2025 to Apr 30, 2026)." Name every medicine in get_medicine_history that no row of the table shows being taken, one that a row only shows as stopped included, each with its last dose and the dates it was taken, and no score. This is the first thing to check when the page is made. Leave the line out only when there is no such medicine.
+
+Page one, when the question is a change of medicine or dose
+1. Title: the parent's question, such as "Should Sam's dose go up?", or the finding.
+2. Two or three sentences: what changed and when, what is better, what is harder, and that other things changed too, so nobody can say how much is the medicine.
+3. "[Name]'s average day": the wide score scale, with a pointer for before and one for now.
+4. Two cards, Before and Now: each medicine with its dose, "new" or what the dose was, when it started, the day this dose began when that is different, the average with its words, "from N journal entries", and the two percentages with their words.
+5. The line about medicines.
+6. "What changed": one row for each thing you counted, four to six rows, what the parent asked about first. Each row has a dot for the share of entries on each side, both percentages, and the word. Say what each side is out of, with dates. Include at least one with no clear change, when there is one.
+7. "What we'd like to ask": two or three questions for the doctor that come from the parent's answer and what the page shows.
+
+Page one, when the question is anything else
+1. Title, two or three sentences, and the first picture: all about what they asked. The last sentence says that other things changed too, so a pattern here isn't proof of what caused it. The picture is the "What changed" rows with that one first, four or five rows, or its count by month with no more than three rows under it. Never add a time line of events: their dates go in the sentences. When they ask what sets something off or how to help with it, the picture is what came just before it, each with its count.
+2. The weekly chart, then one line on what else changed, with dates.
+3. "Going well", as in part 5 of the one page below.
+4. "Medicines, now and before", as in part 6 of the one page below.
+5. "What we'd like to ask": two or three questions.
+All of these fit on one sheet when each is short. Shorten them before you drop one: a title of one line, two or three lines under it, one line for each note and for "Going well", and two rows of medicines. In those rows, give each medicine one line, with its dose only: when an older one started goes in the line under the table.
+
+One page, when the parent wants it to cover everything or gives no direction
+1. Title: what it is, such as "Sam since the May 3 visit", or "Sam, the last three months".
+2. One or two sentences: any change of medicine and its date, what is compared, and that other things changed too.
+3. "What stands out": three tiles with the clearest changes, each with its word, a short name, and the counts such as "9 to 3", and what they are out of. Under them, one line on anything else harder and on what had no clear change, each with its counts, such as "No clear change: throwing (8 to 8)".
+4. The weekly chart, then one line on what else changed, with dates.
+5. "Going well": two short lines with counts and their dates, such as "Asks for a break: 9 of 41 entries Mar 1 to Apr 30, 17 of 44 since May 1: better".
+6. "Medicines, now and before": the medicine table with the current stretch and the one before, each with what the family saw, then the line about earlier medicines and the line about medicines.
+7. "Worth asking about": two or three questions.
+8. At the right of the foot: "Scores show a trend, not a clinical measure".
+
+More pages
+Add them only when the question needs them. A change of medicine or dose does: use pages two and three. A report that covers everything gets one page, even when a medicine changed. So does any other question. Add a second only when the parent asks for more. Leave out a part when the records have nothing for it.
+
+Page two, for a change of medicine or dose:
+- "[Name]'s medicines so far, and what the days were like": the medicine table with every stretch, newest first, times without medicine included. When medicinesTaken is four or more, open with the medicine chart. The newest row then lists everything taken now, the others only what changed, and one line above the rows can give the fewest entries behind any average instead of a count in each.
+- The weekly chart. When a long history fills the page, the chart opens page three.
+
+Page three has "Who sees what" and "Possible side effects". "What else changed" and "How to read this" follow them on page three when the weekly chart is on page two, and go on a page four when the chart is on page three:
+- "Who sees what": when at least two people in byPerson have scores on both sides, a column for each with their average before and since, its words and small scale, their scored days, and one short dated quote. Never say one person's average is better or worse, give it a percent, rank people, or work out the child's average from theirs. Say in the heading that people see different changes only when their own words do.
+- "Possible side effects": what the entries mention since the change, how often, and when. Each has the count on both sides and its word, such as "14 of 50, was 4 of 60: harder"; a count is never colored without its word. Say "never mentioned" for one the parent asked about that no entry mentions.
+- "What else changed": when, what, and why it could matter here.
+- "How to read this": how many entries and days the mentions, the people and the chart come from, with their dates; that scores come from what was written and show a trend, not a clinical measure; what "similar", "little to go on" and "no clear change" mean; and, word for word: "Prior medicines are the last ones taken before that row, skipping any time without medicine. All medicines is the average over every time on medicine." Leave scores themselves out of this part.
+
+Each row of the medicine table
+- The date the stretch started, written like "Nov 1, 2025", and how long it lasted. When scoresSince isn't null, add "scores since" and that date.
+- Each medicine with its dose, and new, stopped, up from, down from or changed from. A time with none says "No medicine".
+- A few words on what the family saw, in every history and on one page too. For the current stretch, take it from your counts, such as "Less hitting. More stomach aches." For an earlier one whose entries you have all read, say what they show. For any other, read the first page of its first month and write "At first, ..." or "In the first month, ...", so nobody takes it for the whole stretch. If that month has no entries, read the first ones after it and give their month instead, such as "In late June, ...", never "From late June" or "Since June". If the entries say nothing about it, leave the note out. When an earlier row names something hard that has no clear change now, the page says so with its counts, so nobody thinks it got better.
+- The average with its words and a small scale, and the number of entries.
+- The two comparisons. A dash is a dash. A gray one also gives why.
+
+What this report never says
+- That a dose should go up or down, or that a medicine works. It asks the doctor.
+- That the medicine list is complete.
+- A comparison with other children.

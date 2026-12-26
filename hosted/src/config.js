@@ -29,6 +29,12 @@ function required(env, name) {
   return env[name];
 }
 
+function trueOrFalse(env, name) {
+  const value = required(env, name);
+  if (value !== 'true' && value !== 'false') throw new Error(`${name} must be true or false`);
+  return value === 'true';
+}
+
 export function loadConfig(env) {
   const connectBaseUrl = httpsOrigin(env, 'CONNECT_BASE_URL');
   return {
@@ -37,6 +43,7 @@ export function loadConfig(env) {
     resourceMetadataUrl: `${connectBaseUrl}/.well-known/oauth-protected-resource/mcp`,
     apiBaseUrl: httpsOrigin(env, 'VM_API_BASE_URL'),
     exchangeSecretParameter: required(env, 'EXCHANGE_SECRET_PARAMETER'),
-    toolStateTable: required(env, 'TOOL_STATE_TABLE')
+    toolStateTable: required(env, 'TOOL_STATE_TABLE'),
+    reportToolsEnabled: trueOrFalse(env, 'REPORT_TOOLS_ENABLED')
   };
 }

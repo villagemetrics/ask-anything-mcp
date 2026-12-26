@@ -54,6 +54,7 @@ const result = await mcpCore.executeTool('get_medication_analysis', {
 - **Journal Details**: Get full journal entries with core or detailed analysis
 - **Analysis Tools**: Pre-computed behavioral insights and data analysis
 - **Email Import** (hosted function only): add emails from a school or therapist to a child's journal
+- **Reports** (hosted function only): a guide to making a report for a doctor's visit, and the records it is made from
 
 ### Email Import
 
@@ -65,6 +66,13 @@ Four tools let a parent's AI assistant add emails about their child to the journ
 - Tool arguments for these four tools carry email content and are not logged at any level.
 
 For detailed technical information, see [docs/design.md](docs/design.md).
+
+### Reports
+
+Five tools let a parent's AI assistant make a report about their child: `get_report_guide`, `read_journal_entries`, `get_day_scores`, `get_medicine_history` and `check_comparisons`. The assistant writes the page. Every average, percentage and word such as "better" is worked out here (`src/reports/comparisons.js`), so that no assistant does arithmetic.
+
+- They are offered only by the hosted function, and only where `REPORT_TOOLS_ENABLED` is `true` (`report_tools_enabled` in Terraform). Without it the function lists the tools it always did and sends no server instructions.
+- Every word of a guide and of the tools' descriptions is in `src/reports/text/`. After changing one, run the report proof below. The questions are in `src/reports/report-questions.json`.
 
 ## Development & Testing
 
@@ -109,7 +117,15 @@ VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service np
 # API, and can answer an import request with a failure on demand. Run it after changing
 # workflowRules.txt. See the header of the file.
 VM_API_CHECKOUT=../api node hosted/test/live/assistantExerciseBridge.js
+
+# The report proof: a real model makes doctor reports from a made-up child's records while a
+# second one plays the parent, and every number on the page is traced to its source. About
+# $1 to $3 and ten minutes a case. See the header of the file.
+VM_API_CHECKOUT=../api PRODUCT_CHECKOUT=../product CHROMIUM_PATH=/usr/bin/chromium \
+  node hosted/report-proof/run.js 2026-12-26
 ```
+
+The report tools' live checks, and the report proof, read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran.
 
 ### Generate Example Responses
 

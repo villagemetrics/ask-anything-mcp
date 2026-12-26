@@ -48,7 +48,8 @@ async function start() {
     CONNECT_BASE_URL: connectSettings().baseUrl,
     VM_API_BASE_URL: served.url,
     EXCHANGE_SECRET_PARAMETER: '/vm/secrets/assistant_connection_exchange_secret',
-    TOOL_STATE_TABLE: TABLE
+    TOOL_STATE_TABLE: TABLE,
+    REPORT_TOOLS_ENABLED: 'true'
   });
   live.documents = DynamoDBDocumentClient.from(new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' }));
 

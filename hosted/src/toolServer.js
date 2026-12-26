@@ -9,6 +9,7 @@ import { Server } from '@modelcontextprotocol/server';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { VMApiClient } from '../../src/clients/vmApiClient.js';
 import { createEmailImportTools } from '../../src/emailImport/index.js';
+import { createReportTools, loadReportInstructions } from '../../src/reports/index.js';
 import { HostedSessionManager } from './hostedSession.js';
 import { MAX_MESSAGE_BYTES } from './config.js';
 
@@ -16,7 +17,7 @@ const packageJson = JSON.parse(readFileSync(new URL('../../package.json', import
 
 // Tools that work without a selected child. Every other tool reads the stored selection first.
 // begin_email_import names its child and selects it itself.
-const NO_CHILD_NEEDED = new Set(['list_children', 'select_child', 'get_version_info', 'get_product_help', 'submit_product_feedback', 'begin_email_import']);
+const NO_CHILD_NEEDED = new Set(['list_children', 'select_child', 'get_version_info', 'get_product_help', 'submit_product_feedback', 'begin_email_import', 'get_report_guide']);
 /** The calls that dispatch to the import API. On the earlier protocol each has a stored record, so a cancellation sent to another invocation stops it. */
 export const RECORDED_CALL_TOOLS = new Set(['check_email_imports', 'add_email_journal_entries']);
 const NEVER_RUNNING = async () => false;
@@ -48,8 +49,16 @@ export function createToolServer({ config, selectionStore, importRows, httpsAgen
   const registry = new ToolRegistry(sessions, apiOptions);
   // Email import, for this request's approval: its arguments carry email content and are never logged.
   registry.addEmailImportTools(createEmailImportTools(sessions, registry.apiOptions, { rows: importRows, grant }));
+  if (config.reportToolsEnabled) {
+    const reportTools = createReportTools(sessions, registry.apiOptions, {
+      timeZone: grant.timeZone ?? null, noteUncountedGuide: errorName => { record.uncountedGuideError = errorName; }
+    });
+    for (const tool of reportTools) registry.registerToolClass(tool.constructor, tool);
+  }
 
-  const server = new Server({ name: 'villagemetrics', version: packageJson.version }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'villagemetrics', version: packageJson.version }, {
+    capabilities: { tools: {} }, ...(config.reportToolsEnabled ? { instructions: loadReportInstructions() } : {})
+  });
 
   server.setRequestHandler('tools/list', async () => {
     record.rpc = 'tools/list';

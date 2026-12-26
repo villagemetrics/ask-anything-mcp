@@ -1,0 +1,28 @@
+{
+  "doctor": {
+    "sheet": "doctor.txt",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-04", "AC-PAGE-12"],
+    "models": ["doctor-decision", "doctor-many-medicines"]
+  },
+  "parent-not-sure": {
+    "sheet": "parent-not-sure.txt",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-04", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-12"],
+    "models": ["doctor-not-sure"]
+  },
+  "no-visit-date": {
+    "sheet": "no-visit-date.txt",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-12"],
+    "models": ["doctor-not-sure"]
+  },
+  "medicine-left-out": {
+    "sheet": "medicine-left-out.txt",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-01", "AC-PAGE-12", "AC-PAGE-13"],
+    "models": ["doctor-not-sure"],
+    "neverOnPage": ["aripiprazole"]
+  },
+  "too-little": {
+    "sheet": "too-little.txt",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-GUIDE-10", "AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-12"],
+    "models": ["doctor-not-sure"]
+  }
+}

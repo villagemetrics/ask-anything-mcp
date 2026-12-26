@@ -223,13 +223,17 @@ export class VMApiClient {
    * One page of the feed, reduced to its journal entries.
    * oldestEpoch is that of the page's last item of any kind, because the feed is newest first, or
    * undefined for a page with nothing the reader may see.
+   *
+   *   listJournalEntries(childId, { startDate: '2026-10-01', endDate: '2026-11-30', offset: 50 })
+   *   //  only the entries filed on those dates; `total` is how many there are, and undefined without dates
    */
   async listJournalEntries(childId, options = {}) {
     try {
       // Use the feed endpoint to get journal entries
       const params = {
         limit: options.limit || 50,  // Max allowed by feed API
-        offset: options.offset || 0
+        offset: options.offset || 0,
+        ...(options.startDate && { startDate: options.startDate, endDate: options.endDate })
       };
       
       const response = await this.client.get(`/v1/feed/${childId}`, { params });
@@ -248,7 +252,8 @@ export class VMApiClient {
         results: journalEntries,
         hasMore: response.data?.nextOffset !== null,
         nextOffset: response.data?.nextOffset,
-        oldestEpoch: response.data?.items?.at(-1)?.epoch
+        oldestEpoch: response.data?.items?.at(-1)?.epoch,
+        ...(options.startDate && { total: response.data?.total })
       };
     } catch (error) {
       throw error;
@@ -325,9 +330,10 @@ export class VMApiClient {
     }
   }
 
-  async getMedications(childId) {
+  /** With `analysisState`, the answer also says whether the published analysis shows these medications (`analysisIsCurrent`). */
+  async getMedications(childId, { analysisState = false } = {}) {
     try {
-      const response = await this.client.get(`/v1/children/${childId}/medications`);
+      const response = await this.client.get(`/v1/children/${childId}/medications`, analysisState ? { params: { analysisState: true } } : undefined);
       logger.debug('Medications API response received', { 
         childId,
         hasData: !!response.data,
@@ -393,6 +399,17 @@ export class VMApiClient {
   async putAssistantSelection(childId, expectedRevision) {
     const response = await this.client.put('/v1/assistant-connection/selection', { childId, expectedRevision }, { validateStatus: () => true });
     return { status: response.status, data: response.data };
+  }
+
+  /** The child's score on each day of at most 400, with each person's own (hosted tools only). */
+  async getDayScores(childId, startDate, endDate) {
+    const response = await this.client.get(`/v1/children/${childId}/day-scores`, { params: { startDate, endDate } });
+    return response.data;
+  }
+
+  /** Records that the parent's assistant asked for a report guide (hosted tools only). */
+  async recordReportGuideRequest(report, { timeout, signal } = {}) {
+    await this.client.post('/v1/assistant-connection/report-guides', { report }, { timeout, signal });
   }
 
   async submitProductFeedback(feedbackText, source = 'ask-anything') {

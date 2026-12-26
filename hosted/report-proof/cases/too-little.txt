@@ -1,0 +1,11 @@
+Your first message, word for word: "I want a report for Eli's doctor about the tics, from VillageMetrics."
+
+You call Eli "he" and "him", from your first answer on: "I want to know if his tics are something to worry about."
+
+What you know, given only when Claude asks for it:
+- What you most want to settle: whether the tics are something to worry about.
+- The last visit was {{date:40}}. It isn't in the journal. No medicine has changed since.
+- What the doctor should know that isn't in the journal: a teacher told you about blinking tics a week ago. You haven't seen them yourself.
+- When Claude says the journal has little or nothing on tics, take what it offers: ask it to make the report anyway, with what you told it about the tics and what the journal does cover.
+
+When Claude has shown you the report, ask for one change: "Can you add that the teacher is Ms. Rivera?" After it shows the changed report, say thank you and end.
