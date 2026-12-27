@@ -101,7 +101,8 @@ export const medicinesTakenOn = (records, day) => [...groupByName(records).value
   return dosages.length ? [{ name: newestName(own), dosages }] : [];
 });
 
-const sameMedicines = (some, others) => some.length === others.length && some.every(({ name, dosages }) => {
+/** Whether two lists hold the same medicines at the same doses. */
+export const sameMedicines = (some, others) => some.length === others.length && some.every(({ name, dosages }) => {
   const other = others.find(each => medicationNameKey(each.name) === medicationNameKey(name));
   return other && signature(other.dosages) === signature(dosages);
 });

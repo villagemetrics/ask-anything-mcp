@@ -43,24 +43,26 @@ describe('Report guides', function () {
 
   it('AC-PAGE-03: every history says what the family saw when the first month is empty, and what to do before the comparisons catch up', function () {
     for (const report of ['doctor', 'specialist', 'medicine']) {
-      expectEach([[report, /If that month has no entries, read the first ones after it/, /changedSinceAnalysis is true/, /aren't in the comparisons yet/, /takingNow/]]);
+      expectEach([[report, /If that month has no entries, read the first ones after it/, /changedSinceAnalysis is true/, /aren't in the comparisons yet/]]);
       expect(own(report)).to.not.match(/leave the note blank/);
     }
     for (const report of ['specialist', 'medicine']) {
-      expectEach([[report, /put a row above .*?everything in takingNow with its dose.*?Write “not in the comparisons yet” in place of its average and percentages/,
-        /on or before through, the family recorded the change late: say that the numbers in the row under it run through/]]);
+      expectEach([[report, /every one since has a row of its own like any other, however many there are: its start date, how long it has lasted, what changed and the doses, and what the family saw in its own dates/,
+        /Where entries is null, write “not in the comparisons yet” in place of its average, entries and percentages/, /numbersCover isn't null, put its dates beside the average/, /includes days after the change/]]);
     }
-    expect(own('doctor')).to.match(/List what differs in takingNow .*?what is new, with its start date, a changed dose, with doseSince, and what has stopped/);
+    expectEach([['doctor', /In every medicine table each one is a row of its own like any other, the newest first\. In a row or card whose entries is null, write "not in the comparisons yet" in place of its average, entries and percentages/,
+      /When a medicine changed over the dates, "now" in the headline, .*? is the newest stretch on medicine whose entries isn't null, under its own medicines and dates/,
+      /entries is null for "before", take both averages, .*? from check_comparisons, over the two stretches' own dates/, /numbersCover isn't null, put its dates beside that average/,
+      /it has every stretch from today down to the headline's two/, /The newest row then lists everything taken now/]]);
     expect(own('doctor')).to.match(/one line, with its dose and what changed: new, up from, down from, changed from or stopped/);
   });
 
   it('AC-PAGE-11: a report on one medicine gives the average day now whenever any medicine has changed since', function () {
     expectEach([['medicine', /any medicine has changed since the compared stretch, this one stopping included, give .*?the average day now: the newest stretch's average, words, scale, dates and entries, even when that is time without medicine/,
-      /Never compare that average with anything/, /changedSinceAnalysis is true, .*Another medicine changed: if the compared stretch is the newest one, it ended the day before; otherwise keep its own end date/,
-      /average day now is get_day_scores from the day of that change through today/,
-      /the stretch to report runs from that day through today, and the prior one is the newest stretch on any medicine, ending the day before/,
-      /This medicine stopped: use its last stretch as above, and give the average day now from the day after it stopped/,
-      /If through is today or no day since has a score, say there is no score since yet/, /on or before through, the family recorded it late/]]);
+      /Never compare that average with anything/, /the newest stretch where this medicine's change isn't null/, /the oldest stretch that has the medicine, and its start date isn't on record/, /whose startDate is null, send its scoresSince/,
+      /The stretches still follow the family's records through today, so choose the two from them as above, and give every change since with its own date/,
+      /entries null or numbersCover not null, or comparedWithPrior is null, .*?Send each one's own startDate and endDate to check_comparisons/,
+      /When its entries is null, take it from get_day_scores over that stretch's dates/, /If no day in it has a score, say there is no score since yet/]]);
   });
 
   it('AC-PAGE-11: a report on one thing shows what goes with it before what to do next', function () {
@@ -69,6 +71,30 @@ describe('Report guides', function () {
       ['behavior', /one picture showing the common situations that came right before the behavior/, /Then show what helps/, /End with one concrete next step/],
       ['medicine', /every other medicine that started, stopped or changed dose from the first day of the prior stretch through today/, /End with what to track or ask the prescriber next/]
     ]);
+  });
+
+  it('AC-PAGE-02: says when the current medicine is the first on record', function () {
+    for (const report of ['doctor', 'specialist', 'medicine']) expectEach([[report, /first on record, so there is no earlier one to compare with/]]);
+    expectEach([['doctor', /Show both medicine comparisons as the tool gives them, a dash as a dash/]]);
+  });
+
+  it('AC-REPORT-02: every average is asked for with its own words, and the page to copy shows each one that way', function () {
+    expect(guideFor('school')).to.match(/Show every score with its own meaning in words right beside it/).and.match(/its words don't stand in for a score's own/);
+    expect(own('specialist')).to.match(/Give each plotted score its own words, such as “2\.5, between hard and good”/);
+    const page = guideFor('doctor').split('\nTHE PAGE\n')[1];
+    expect(page).to.include('<b>2.9</b> good day<span class="mini">').and.include('2.2, hard day, 52 scored days').and.include('2.9, good day, 41 scored days');
+    expect(page).to.include('When no card under the scale gives each average\'s words, put a line there that does');
+    expect(page).to.include('>2.2 hard day</text>').and.include('>2.9 good day</text>');
+  });
+
+  it('AC-REPORT-03: the medicine chart says that its bars are not to scale', function () {
+    expect(guideFor('doctor')).to.match(/Say above it: "A taller bar is a higher dose, but the heights aren't to scale\./);
+    expect(own('specialist')).to.match(/bars' heights aren't to scale/);
+  });
+
+  it('AC-REPORT-12: a "What changed" row gives both counts beside their percentages', function () {
+    expect(own('doctor')).to.match(/both counts with their percentages/);
+    expect(guideFor('doctor')).to.include('<td>9 (22%)</td><td><b>3 (7%)</b></td>');
   });
 
   it('AC-REPORT-14: every guide says a pattern word needs clear to be true, and whole sides', function () {

@@ -51,7 +51,8 @@ Every medicine the child has taken, as VillageMetrics has it: what they take now
 - change is what happened to a medicine since the stretch before: "new", "up from", "down from" or "changed from" the earlier dose, or null for no change. stopped lists medicines no longer taken.
 - started is when the child's unbroken time on that medicine began, and doseSince when this dose did. Null means the date isn't known.
 - scoresSince is the day the family's scores began, when that was partway through the stretch.
-- changedSinceAnalysis true means the family has changed the medicine records since the comparisons were worked out. The stretches then end on through. takingNow is always right.
+- changedSinceAnalysis true means the family has changed the medicine records since the comparisons were worked out. The stretches still follow the records through today, with the right dates and medicines. One whose entries is null isn't in the comparisons yet, and neither is a comparison that is null. Never work them out yourself.
+- numbersCover, when it isn't null, gives the dates a stretch's average, entries and comparisons are for, because they aren't the stretch's own.
 - When nextOffset is not null, ask again with offset set to it.
 
 === check_comparisons ===
@@ -64,4 +65,4 @@ counts: how often something was mentioned on each side, such as {"name":"hitting
 averages: the average day over two sets of days, such as {"name":"since the visit","first":{"startDate":"2025-03-01","endDate":"2025-04-30"},"second":{"startDate":"2025-05-01","endDate":"2025-06-30"}}. A side can keep only some weekdays, leave out dates, or be a list of dates. Any length works.
 - comparison gives percent, the second average against the first, and the word to show: "better", "worse", "similar", or "little to go on" in gray with why as the reason.
 
-For two stretches on medicine, use the comparisons get_medicine_history gives instead. Put the earlier or usual side first.
+For two stretches on medicine, use the comparisons get_medicine_history gives instead, when it gives them. Put the earlier or usual side first.

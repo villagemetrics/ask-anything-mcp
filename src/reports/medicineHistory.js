@@ -10,12 +10,16 @@
  * so those numbers are read here. "Today" is the day where the parent lives, or the UTC day with no
  * time zone. The analysis goes by the UTC day, which in an American evening is already tomorrow, so
  * its current stretch is cut back to today.
+ *
+ * Once the records have changed since the analysis, they decide the stretches, and each keeps the
+ * published numbers for the same medicines. `numbersCover` gives the dates of those numbers when they
+ * aren't the stretch's own. A stretch the analysis doesn't have gets no numbers, and `entries` is null.
  */
-import { addDays, daysThrough, later, todayIn } from './calendar.js';
+import { addDays, daysThrough, earlier, later, todayIn } from './calendar.js';
 import { asPrinted, compareAverages, wholePercent } from './comparisons.js';
 import { describeAverage, describeScore, mapFew, readDayScores } from './dayScores.js';
 import { medicationNameKey } from '../utils/medicationHistory.js';
-import { begunRecords, describeChange, dosagesOf, doseText, groupByName, stretchesOf, takingNow } from './medicineRecords.js';
+import { begunRecords, describeChange, dosagesOf, doseText, groupByName, sameMedicines, stretchesOf, takingNow } from './medicineRecords.js';
 
 // Every range the analysis publishes carries the whole medicine history.
 const PUBLISHED_RANGE = 'last_365_days';
@@ -43,6 +47,34 @@ function publishedStretches(analysis) {
     percentFromPrior: cocktail.scoreChangePercentage === null ? null : wholePercent(cocktail.scoreChangePercentage),
     percentFromAll: cocktail.comparedToAveragePercentage === null ? null : wholePercent(cocktail.comparedToAveragePercentage)
   })).sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
+}
+
+const firstDayOf = ({ startDate, startUnknown }) => (startUnknown ? null : startDate);
+
+/** Gives each stretch from the records the published one it is: the same medicines, over the most days in common. */
+function pairWithPublished(recorded, published) {
+  const sharedDays = (own, stretch) => {
+    const [from, to] = [stretch.startDate === null ? own.startDate : later(own.startDate, stretch.startDate), earlier(own.endDate, stretch.endDate)];
+    return from > to ? 0 : daysThrough(from, to);
+  };
+  const pairs = recorded.flatMap(stretch => published
+    .filter(own => sameMedicines(own.medicines, stretch.medicines))
+    .map(own => ({ stretch, own, shared: sharedDays(own, stretch) })))
+    .filter(({ shared }) => shared > 0).sort((a, b) => b.shared - a.shared);
+  const paired = new Map();
+  const given = new Set();
+  for (const { stretch, own } of pairs) {
+    if (paired.has(stretch) || given.has(own)) continue;
+    paired.set(stretch, own);
+    given.add(own);
+  }
+  return recorded.map(stretch => ({ ...stretch, published: paired.get(stretch) ?? null }));
+}
+
+/** The dates a stretch's published numbers are for, when they aren't its own. */
+function numbersCover({ startDate, endDate, published }) {
+  const first = firstDayOf(published);
+  return first === startDate && published.endDate === endDate ? null : { startDate: first, endDate: published.endDate };
 }
 
 /** The stretches on medicine with every time without any put between them, oldest first. */
@@ -86,7 +118,7 @@ const scoresBeganIn = ({ startDate, endDate }, firstScoredDay) =>
 const withoutNumbers = (stretch, before, firstScoredDay) => ({
   startDate: stretch.startDate, endDate: stretch.endDate, current: stretch.current,
   days: stretch.startDate === null ? null : daysThrough(stretch.startDate, stretch.endDate),
-  scoresSince: scoresBeganIn(stretch, firstScoredDay), scoredDays: null, entries: null, ...describeScore(null),
+  scoresSince: scoresBeganIn(stretch, firstScoredDay), scoredDays: null, entries: null, numbersCover: null, ...describeScore(null),
   ...describeMedicines(stretch, before), comparedWithPrior: null, comparedWithAll: null
 });
 
@@ -115,6 +147,19 @@ function compareStretch(stretch, onMedicine, firstScoredDay) {
       percent: stretch.percentFromAll,
       sides: most ? [own, asSide(most, firstScoredDay, named('the longest stretch', most))] : [own]
     })
+  };
+}
+
+/** The published comparisons that still hold by the records. One that doesn't is null. */
+function compareRecorded(stretch, recorded, published, firstScoredDay) {
+  if (recorded.length === 1) return { comparedWithPrior: DASH, comparedWithAll: DASH };
+  const own = stretch.published;
+  const prior = recorded[recorded.indexOf(stretch) - 1];
+  const { comparedWithPrior, comparedWithAll } = compareStretch(own, published, firstScoredDay);
+  const samePrior = prior?.published && prior.published === published[published.indexOf(own) - 1];
+  return {
+    comparedWithPrior: !prior ? DASH : samePrior ? comparedWithPrior : null,
+    comparedWithAll: published.length === 1 ? null : comparedWithAll
   };
 }
 
@@ -150,10 +195,12 @@ export async function readMedicineHistory(apiClient, childId, timeZone = null) {
   // A record with no first day: the analysis has to start it somewhere, and that day means nothing.
   const undated = new Set(records.filter(({ startDate }) => !startDate).map(({ name }) => medicationNameKey(name)));
   published[0].startUnknown = published[0].medicines.some(({ name }) => undated.has(medicationNameKey(name)));
-  // While the records have moved on, the stretches cover only the days the analysis did.
-  const through = !changedSinceAnalysis ? now : last.current ? last.endDate : dayOf(analysis.analysisMeta.generatedOn);
-  if (last.current) last.endDate = later(last.startDate, through);
-  const all = withTimesOff(published, firstScoredDay, through);
+  // While the records have moved on, the published numbers stay with the days the analysis covered.
+  if (last.current) last.endDate = later(last.startDate, changedSinceAnalysis ? earlier(last.endDate, now) : now);
+  const onMedicine = changedSinceAnalysis
+    ? pairWithPublished(stretchesOf(records, now), published).map(stretch => ({ ...stretch, current: stretch.endDate === now }))
+    : published;
+  const all = withTimesOff(onMedicine, firstScoredDay, now);
   const timesOff = all.filter(({ medicines }) => !medicines.length);
   const [offScores] = await Promise.all([
     timesOff.length ? readDayScores(apiClient, childId, timesOff) : null,
@@ -161,20 +208,26 @@ export async function readMedicineHistory(apiClient, childId, timeZone = null) {
   ]);
   const stretches = all.map((stretch, index) => {
     const { startDate, endDate, current, medicines, startUnknown } = stretch;
+    const before = all[index - 1];
     if (!medicines.length) {
       const scores = offScores.on(day => day >= startDate && day <= endDate).map(({ score }) => score);
       Object.assign(stretch, describeAverage(scores));
+    } else if (changedSinceAnalysis && !stretch.published) {
+      return withoutNumbers(stretch, before, firstScoredDay);
     }
+    const recordedOnMedicine = changedSinceAnalysis && medicines.length > 0;
+    const { scoredDays, entries, average } = recordedOnMedicine ? stretch.published : stretch;
+    const firstDay = firstDayOf(stretch);
     return {
-      startDate: startUnknown ? null : startDate, endDate, current, days: startUnknown ? null : daysThrough(startDate, endDate),
+      startDate: firstDay, endDate, current, days: firstDay === null ? null : daysThrough(startDate, endDate),
       scoresSince: scoresBeganIn(stretch, firstScoredDay),
-      scoredDays: stretch.scoredDays, entries: stretch.entries, ...describeScore(stretch.average),
-      ...describeMedicines(stretch, all[index - 1]),
-      ...compareStretch(stretch, published, firstScoredDay)
+      scoredDays, entries, numbersCover: recordedOnMedicine ? numbersCover(stretch) : null, ...describeScore(average),
+      ...describeMedicines(stretch, before),
+      ...(recordedOnMedicine ? compareRecorded(stretch, onMedicine, published, firstScoredDay) : compareStretch(stretch, published, firstScoredDay))
     };
   });
   return {
-    ...base, through, changedSinceAnalysis, stretches: stretches.reverse(),
+    ...base, changedSinceAnalysis, stretches: stretches.reverse(),
     allMedicinesAverage: asPrinted(analysis.analysisData.medicationEffectiveness.overallAverageScore)
   };
 }
