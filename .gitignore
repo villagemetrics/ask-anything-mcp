@@ -17,5 +17,5 @@ examples/ask-anything-mcp-tool-examples.md
 .terraform/
 .terraform.lock.hcl
 
-# Reports, pages and transcripts written by hosted/report-proof/run.js
+# Pages written by hosted/report-proof/reportBridge.js
 hosted/report-proof/runs/

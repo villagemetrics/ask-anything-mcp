@@ -118,16 +118,17 @@ VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service np
 # workflowRules.txt. See the header of the file.
 VM_API_CHECKOUT=../api node hosted/test/live/assistantExerciseBridge.js
 
-# The report proof: a real model makes eight kinds of reports from synthetic development records while a
-# second one plays the parent, and every number on the page is traced to its source. About
-# $1 to $3 and ten minutes a case. See the header of the file.
-VM_API_CHECKOUT=../api PRODUCT_CHECKOUT=../product CHROMIUM_PATH=/usr/bin/chromium \
-  node hosted/report-proof/run.js 2026-12-26
+# The report check: serves the hosted tools and one made-up case over local HTTP so the coding
+# agent itself can play Claude, make the report and have the page checked. It calls no model.
+# See the header of the file.
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium node hosted/report-proof/reportBridge.js 2026-12-26 doctor
 ```
 
-The report tools' live checks and some of the report proofs read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran. The other proof cases use the development demo family and synthetic school files. Run those cases together so they share one kept connection. The proof stops if keeping the earlier demo connection is unavailable.
+**Never use Bedrock or another paid model API to write, role-play or review a report.** The coding agent does it on its own subscription, at most one report after a guide changes. In Claude Code, first check that `claude auth status` shows `claude.ai` and `firstParty`, and that `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX` are unset.
 
-When a demo proof will need reruns, create `hosted/report-proof/runs` first. Make a private directory inside it with `mktemp -d hosted/report-proof/runs/demo.XXXXXX` and set `REPORT_DEMO_STATE` to a file named `connection` inside that directory. Reuse that path on retries so the proof renews its own approval. The file holds a development refresh credential. Keep it in the ignored private directory and remove it once the proof is complete. If a terminated process left a `connection.lock` file, confirm its recorded process has stopped before removing only the lock and resuming. Set `REPORT_RESUME_RUN` to the interrupted run's timestamped directory name and use the same criteria, case names, date and entry mode. It keeps results already written and reviews saved conversations before generating any still missing. Start a new run to verify corrected guides.
+The report tools' live checks and some of the report cases read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran. The other cases use the development demo family and synthetic school files, and keep the demo parent's earlier connection. The bridge stops if keeping it is unavailable. Don't run the bridge at the same time as the live suite or the API's tests: they sign in as the same parent or delete the sign-in codes.
+
+Each start on a demo case adds a connection. To reuse one, create `hosted/report-proof/runs`, make a private directory inside it with `mktemp -d hosted/report-proof/runs/demo.XXXXXX`, and set `REPORT_DEMO_STATE` to a file named `connection` inside that. The file holds a development refresh credential, so remove it afterwards. If a terminated process left a `connection.lock` file, confirm its recorded process has stopped before removing only the lock.
 
 ### Checking What Development Is Running
 

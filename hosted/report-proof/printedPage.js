@@ -151,25 +151,3 @@ export async function printPage(browser, html, folder, name) {
     await page.close();
   }
 }
-
-/** Pictures of the named model reports, from the PRD's mockups. */
-export async function picturesOfModels(browser, mockups, ids) {
-  const page = await browser.newPage({ viewport: { width: 900, height: 1200 } });
-  try {
-    await page.goto(`file://${mockups}`);
-    const images = [];
-    for (const id of ids) {
-      const count = await page.evaluate(heading => {
-        let found = 0;
-        for (let next = document.getElementById(heading).nextElementSibling; next && next.tagName !== 'H2'; next = next.nextElementSibling) {
-          if (next.classList.contains('page')) next.dataset.model = `${heading}-${found++}`;
-        }
-        return found;
-      }, id);
-      for (let index = 0; index < count; index++) images.push({ id, image: await page.locator(`[data-model="${id}-${index}"]`).screenshot() });
-    }
-    return images;
-  } finally {
-    await page.close();
-  }
-}
