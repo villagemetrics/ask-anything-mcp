@@ -264,13 +264,15 @@ describe('Hosted report tools', function () {
     it('AC-REPORT-14: says which counts and averages may be called different', async function () {
       const family = await parent({ [DAY_SCORES]: scoresOf('2024-06-01', scoreOf) });
       const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+      const longStretch = { startDate: '2024-01-01', endDate: '2025-12-31' };
       const answer = await stand.ask(family, 'check_comparisons', {
         counts: [{ name: 'hitting', first: { times: 11, outOf: 58 }, second: { times: 4, outOf: 50 } }],
         averages: [
           { name: 'school days', first: { startDate: '2025-12-01', endDate: '2026-01-31', weekdays, except: ['2025-12-25'] }, second: { startDate: '2026-02-01', endDate: '2026-03-31', weekdays } },
           { name: 'since the visit', first: { startDate: '2025-12-01', endDate: '2025-12-31' }, second: { startDate: '2026-01-01', endDate: '2026-01-31' } },
           { name: 'a few days', first: { dates: ['2026-01-05', '2026-01-06', '2026-01-06'] }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
-          { name: 'two years', first: { startDate: '2024-01-01', endDate: '2025-12-31' }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } }
+          { name: 'two years', first: longStretch, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
+          { name: 'average day now', first: longStretch, second: longStretch }
         ]
       });
       expect(answer.counts).to.deep.equal([{ name: 'hitting', firstPercent: 19, secondPercent: 8, clear: true, direction: 'less' }]);
@@ -285,6 +287,10 @@ describe('Hosted report tools', function () {
       // 731 days, of which the 579 since the family's first score count. Read 400 days at a time.
       expect(answer.averages[3].first).to.include({ days: 731, scoredDays: 579 });
       expect(answer.averages[3].comparison.word).to.equal('better');
+      // The one-medicine guide asks for both sides of the same stretch and prints only the first.
+      const { first, second } = answer.averages[4];
+      expect(first).to.deep.equal({ average: 1.9, meaning: 'hard day', onScale: '35%', scoredDays: 579, days: 731 });
+      expect(second).to.deep.equal(first);
       const reads = askedFor(family, '/day-scores').slice(1).map(({ query }) => query);
       expect(reads.every(({ startDate, endDate }) => daysThrough(startDate, endDate) <= 400 && startDate >= '2024-06-01')).to.equal(true);
       expect(reads.reduce((days, { startDate, endDate }) => days + daysThrough(startDate, endDate), 0)).to.equal(daysThrough('2024-06-01', '2026-03-31'));

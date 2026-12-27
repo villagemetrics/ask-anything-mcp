@@ -43,7 +43,7 @@ describe('Report guides', function () {
 
   it('AC-PAGE-03: every history says what the family saw when the first month is empty, and what to do before the comparisons catch up', function () {
     for (const report of ['doctor', 'specialist', 'medicine']) {
-      expectEach([[report, /If that month has no entries, read the first ones after it/, /changedSinceAnalysis is true/, /aren't in the comparisons yet/]]);
+      expectEach([[report, /first month, never past (?:its|the stretch's) last day/, /If that month has no entries, read the first ones after it (?:in|within) (?:the|that) stretch/, /changedSinceAnalysis is true/, /aren't in the comparisons yet/]]);
       expect(own(report)).to.not.match(/leave the note blank/);
     }
     for (const report of ['specialist', 'medicine']) {
@@ -52,7 +52,7 @@ describe('Report guides', function () {
     }
     expectEach([['doctor', /In every medicine table each one is a row of its own like any other, the newest first\. In a row or card whose entries is null, write "not in the comparisons yet" in place of its average, entries and percentages/,
       /When a medicine changed over the dates, "now" in the headline, .*? is the newest stretch on medicine whose entries isn't null, under its own medicines and dates/,
-      /entries is null for "before", take both averages, .*? from check_comparisons, over the two stretches' own dates/, /numbersCover isn't null, put its dates beside that average/,
+      /entries is null for "before", take both averages, .*? from check_comparisons over the two stretches' own dates/, /numbersCover isn't null, put its dates beside that average/,
       /it has every stretch from today down to the headline's two/, /The newest row then lists everything taken now/]]);
     expect(own('doctor')).to.match(/one line, with its dose and what changed: new, up from, down from, changed from or stopped/);
   });
@@ -62,7 +62,9 @@ describe('Report guides', function () {
       /Never compare that average with anything/, /the newest stretch where this medicine's change isn't null/, /the oldest stretch that has the medicine, and its start date isn't on record/, /whose startDate is null, send its scoresSince/,
       /The stretches still follow the family's records through today, so choose the two from them as above, and give every change since with its own date/,
       /entries null or numbersCover not null, or comparedWithPrior is null, .*?Send each one's own startDate and endDate to check_comparisons/,
-      /When its entries is null, take it from get_day_scores over that stretch's dates/, /If no day in it has a score, say there is no score since yet/]]);
+      /When its entries is null or numbersCover isn't null, use day scores over its own startDate through endDate/,
+      /Use get_day_scores for up to 400 days\. For a longer stretch, send the same full range as both sides of check_comparisons and use only its first average, words, scale and scored days/,
+      /If no day in it has a score, say there is no score since yet/]]);
   });
 
   it('AC-PAGE-11: a report on one thing shows what goes with it before what to do next', function () {
@@ -76,6 +78,31 @@ describe('Report guides', function () {
   it('AC-PAGE-02: says when the current medicine is the first on record', function () {
     for (const report of ['doctor', 'specialist', 'medicine']) expectEach([[report, /first on record, so there is no earlier one to compare with/]]);
     expectEach([['doctor', /Show both medicine comparisons as the tool gives them, a dash as a dash/]]);
+  });
+
+  it('AC-PAGE-02: a doctor sees the medicine comparisons even without a recent change or with only one pending comparison', function () {
+    expectEach([['doctor',
+      /If no medicine changed over the dates, .*?Use check_comparisons for the headline and picture, with the two date ranges/,
+      /For any medicine or dose question, replace the Before and Now cards on page one with "Medicines, now and before"/,
+      /Keep each row's own dates, average and two percentages/,
+      /4\. No change over the dates: use the part 6 medicine table below/,
+      /the current stretch and the latest earlier one on medicine, skipping any gap to find it/,
+      /If comparedWithPrior is null for "now", .*?for the headline and picture from check_comparisons/,
+      /The cards keep the published averages with their dates and show each comparison the history gives, including a dash\. Mark just each null comparison "not in the comparisons yet"/]]);
+  });
+
+  it('AC-PAGE-03 and AC-REPORT-13: a long doctor history keeps all rows and repeats headings across sheets', function () {
+    expectEach([['doctor', /the medicine table with every stretch, newest first, times without medicine included/,
+      /Continue the full history on as many sheets as needed, repeating the table headings\. Put the weekly chart after the last history row/]]);
+    const page = guideFor('doctor').split('\nTHE PAGE\n')[1];
+    expect(page).to.include('Use the tallest cell for each row, including all comparison text');
+    expect(page).to.include('break between rows and repeat the heading and column labels');
+  });
+
+  it('AC-REPORT-12: a therapist report checks the medicine records for other possible reasons', function () {
+    expectEach([['therapist', /Read get_medicine_history through its last page/,
+      /Check both groups' full date ranges for starts, stops and dose changes, including ones missing from the journal/,
+      /Name relevant medicine and other changes with dates as other possible reasons/]]);
   });
 
   it('AC-REPORT-02: every average is asked for with its own words, and the page to copy shows each one that way', function () {
