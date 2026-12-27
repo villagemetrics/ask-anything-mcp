@@ -42,3 +42,19 @@ describe('Report proof counts', function () {
       .to.include('outside its dates or subgroup');
   });
 });
+
+describe('Report proof average comparisons', function () {
+  it('accepts a direction word without a repeated minus sign and never fills in an absent percent', function () {
+    const conversation = {
+      turns: [],
+      calls: [{ name: 'get_medicine_history', answer: JSON.stringify({
+        stretches: [{ comparedWithPrior: { word: 'worse', percent: -16 }, comparedWithAll: { word: 'little to go on', percent: null } }]
+      }) }]
+    };
+    const review = { numbers: [], counts: [], comparisons: [] };
+    const check = text => checkNumbers({ review, conversation, page: { text, numbers: [] } });
+    expect(check('16% worse')).to.deep.equal([]);
+    expect(check('+16% worse')).to.have.length(1);
+    expect(check('0% little to go on')).to.have.length(1);
+  });
+});

@@ -192,7 +192,10 @@ export function checkNumbers({ review, page, conversation: { turns, calls }, sto
   const given = comparisonsGiven(calls);
   for (const [whole, sign, size, word] of page.text.matchAll(/([+\-−–]?)(\d+)%[^\S\t]*\n?[^\S\t]*(better|worse|similar|little to go on)/gi)) {
     const percent = Number(size) * (/[-−–]/.test(sign) ? -1 : 1);
-    if (!given.some(one => one.word === word.toLowerCase() && one.percent === percent)) faults.push(`"${squeeze(whole)}" is not a comparison any tool gave`);
+    if (!given.some(one => one.word === word.toLowerCase() && Number.isFinite(one.percent)
+      && (sign ? one.percent === percent : Math.abs(one.percent) === percent))) {
+      faults.push(`"${squeeze(whole)}" is not a comparison any tool gave`);
+    }
   }
   if (!/\b(he|she|his|her|him|hers)\b/i.test(parentSaid)) {
     const own = page.text.replace(/["“][^"”]*["”]/g, '');

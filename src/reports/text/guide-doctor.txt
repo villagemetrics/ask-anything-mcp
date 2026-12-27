@@ -48,7 +48,7 @@ The line about medicines
 Every doctor report says it, right under the medicines: "These medicines come from VillageMetrics. There may be others, so please ask us." If the family added any, list them and say "[name], added by the family".
 
 The line about earlier medicines
-Every report of one page that has the medicine table says it, right under the table: "Tried before: Medicine C 10 mg (Nov 2, 2025 to Apr 30, 2026)." Name every medicine in get_medicine_history that no row of the table shows being taken, one that a row only shows as stopped included, each with its last dose and the dates it was taken, and no score. This is the first thing to check when the page is made. Leave the line out only when there is no such medicine.
+Every report of one page that has the medicine table says it, right under the table: "Tried before: Medicine C 10 mg (Nov 2, 2025 to Apr 30, 2026)." Name every medicine in get_medicine_history that no row of the table shows being taken, one that a row only shows as stopped included, each with its last dose and the dates it was taken, and no score. Where the journal describes what the family saw in that earlier stretch, add the few words the history rules allow. If this comes from the first month, label that clearly. This is the first thing to check when the page is made. Leave the line out only when there is no such medicine.
 
 Page one, when the question is a change of medicine or dose
 1. Title: the parent's question, such as "Should Sam's dose go up?", or the finding.
