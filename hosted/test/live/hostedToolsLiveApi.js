@@ -318,8 +318,11 @@ describe('Hosted tools against the real API', function () {
       expect(article).to.include('Sign in to Village Metrics').and.include('Choose **Allow**');
       // ChatGPT is not available yet, and nothing says it never will be (AC-TELL-03).
       expect(article).to.include("**ChatGPT** isn't available yet").and.not.match(/ChatGPT[^.]*\b(never|won't|will not)\b/i);
-      // A parent who uses both adds it once, on claude.ai.
-      expect(article).to.include('Claude Code can add the same address').and.include('add the address on claude.ai only');
+      // Claude Code shares a subscription's connection. A different account can keep the first.
+      expect(article).to.include('same Claude subscription in both places, add the address on claude.ai only');
+      expect(article).to.include('different account or sign in to Claude Code without a Claude subscription, add the address in Claude Code');
+      expect(article).to.include('tick the box to keep your earlier connections')
+        .and.include('**Disconnect** ends access for all your connected Claude accounts at once');
     });
 
     it('shows Claude nothing more about the people in a village than names and roles', async function () {
