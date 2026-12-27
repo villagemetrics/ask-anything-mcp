@@ -11,9 +11,9 @@ const demoCount = {
   times: 2, outOf: 3, definite: ['fixture-1'], possible: ['fixture-2'], subgroup: []
 };
 
-function readPage(offset, nextOffset, entries) {
+function readPage(input, nextOffset, entries) {
   return {
-    name: 'read_journal_entries', input: { offset },
+    name: 'read_journal_entries', input: typeof input === 'number' ? { offset: input } : input,
     answer: JSON.stringify({ startDate: START, endDate: END, nextOffset, total: 3, entries })
   };
 }
@@ -33,6 +33,12 @@ describe('Report proof counts', function () {
     expect(faults([last, first], [demoCount])).to.deep.equal([]);
     expect(faults([first, readPage(1, null, [entry(2), entry(3)])], [demoCount])).to.deep.equal([]);
     expect(faults([first, readPage(2, null, [entry(2)])], [demoCount])).to.have.length(1);
+    const cursorPages = [readPage({}, 1, [entry(1)]),
+      readPage({ cursor: 'second-page' }, 2, [entry(2)]),
+      readPage({ cursor: 'third-page' }, null, [entry(3)])];
+    expect(faults(cursorPages, [demoCount])).to.deep.equal([]);
+    expect(faults([cursorPages[0], cursorPages[2]], [demoCount])[0])
+      .to.include('no complete journal reads');
   });
 
   it('checks the full denominator, and accepts a smaller denominator only with its own entries', function () {

@@ -30,18 +30,19 @@ export class ReadJournalEntriesTool {
       inputSchema: {
         type: 'object',
         properties: {
-          startDate: { type: 'string', description: 'First day, YYYY-MM-DD' },
+          startDate: { type: 'string', description: 'First day, YYYY-MM-DD. Use with endDate to start a read.' },
           endDate: { type: 'string', description: 'Last day, included, YYYY-MM-DD. At most 400 days.' },
-          offset: { type: 'integer', minimum: 0, description: 'How many of the newest entries to skip (default: 0). Use nextOffset from the answer before.' }
-        },
-        required: ['startDate', 'endDate']
+          cursor: { type: 'string', description: 'To continue, send nextPage from the previous answer unchanged as the entire tool input.' },
+          offset: { type: 'integer', minimum: 0, description: 'Older callers can supply a numeric starting position with the dates. Prefer nextPage.' }
+        }
       }
     };
   }
 
-  async execute({ startDate, endDate, offset = 0 }, session) {
+  async execute(input, session) {
+    const { startDate, endDate, offset = 0 } = journalPage(input);
     requireShortRange(startDate, endDate);
-    requireWholeNumber('offset', offset, 0);
+    requireWholeNumber('offset', offset, 0, Number.MAX_SAFE_INTEGER);
     const { apiClient, sessionManager, timeZone } = this.context;
     const { childId, childName } = sessionManager.getSelectedChild(session.sessionId);
     const zone = isNamedTimeZone(timeZone) ? timeZone : null;
@@ -58,7 +59,11 @@ export class ReadJournalEntriesTool {
 
     const answerWith = entries => {
       const next = offset + entries.length;
-      return { childName, startDate, endDate, total: first.total, shown: entries.length, nextOffset: next < first.total ? next : null, entries };
+      const nextOffset = next < first.total ? next : null;
+      const nextPage = nextOffset === null ? null : {
+        cursor: Buffer.from(`${startDate}/${endDate}/${nextOffset}`).toString('base64url')
+      };
+      return { childName, startDate, endDate, total: first.total, shown: entries.length, nextPage, nextOffset, entries };
     };
     const entries = cards.map(card => describe(card, village, zone));
     const { answer, taken } = fillPage(entries, answerWith);
@@ -71,6 +76,18 @@ export class ReadJournalEntriesTool {
     if (!Number.isInteger(total) || nextOffset === undefined) throw new Error('The journal entries for those dates could not be read. Try again.');
     return { cards: results, nextOffset, total };
   }
+}
+
+function journalPage(input) {
+  const { cursor, startDate, endDate, offset } = input;
+  if (cursor === undefined) return input;
+  const error = 'To continue reading, send nextPage from the previous answer unchanged.';
+  if (startDate !== undefined || endDate !== undefined || offset !== undefined
+    || typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(cursor)) throw new Error(error);
+  const decoded = Buffer.from(cursor, 'base64url').toString();
+  const match = /^(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})\/([1-9]\d*)$/.exec(decoded);
+  if (!match || Buffer.from(decoded).toString('base64url') !== cursor) throw new Error(error);
+  return { startDate: match[1], endDate: match[2], offset: Number(match[3]) };
 }
 
 function describe(card, village, timeZone) {

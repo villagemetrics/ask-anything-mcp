@@ -33,7 +33,7 @@ Scores and color
 Counting what the journal mentions
 1. Decide the dates to compare. The first page of each range gives its total. Add the totals up.
 2. If they come to more than 300 entries, count mentions over only the last two months of each side, or of the one period when nothing is compared, even when you could read them all. Averages still cover all the dates. Stop and tell the parent before you make the page, such as "There are 412 entries since your last visit. I'll count what they mention over the last two months, unless you'd like me to count all of them. Which would you like?", and wait for the answer.
-3. Read every page of those dates. Read the words, not the hashtags.
+3. Read every page of those dates. Send the last answer’s nextPage unchanged as the entire input of the next read_journal_entries call, until nextPage is null. Read the words, not the hashtags.
 4. For each thing you count, go through the entries and write down the date of each one that says it happened. An entry that says it didn't happen doesn't count. Neither does one where only a hashtag names it, or that only plans, fears or remembers it. Count an entry once, however many times it mentions it, on the side its own date falls on, even when it tells about the night before. Then count your list.
 5. Send every pair of counts to check_comparisons in one call, even 0 and 0, with all the entries you read on each side as outOf. Never use only part of a side, such as the latest month, for the word. A part can show beside it without a word.
 6. Use a word such as better, harder, more often, less often, or "goes with" only when clear is true. Otherwise write "no clear change" or "no clear difference", or at most "may". Include what made no clear difference.

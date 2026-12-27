@@ -120,7 +120,7 @@ function completeJournalRanges(calls) {
     const { startDate, endDate, entries, nextOffset, total } = JSON.parse(answer);
     const key = `${startDate}/${endDate}`;
     if (!ranges.has(key)) ranges.set(key, { startDate, endDate, pages: new Map() });
-    ranges.get(key).pages.set(input.offset || 0, { entries, nextOffset, total });
+    ranges.get(key).pages.set(input.cursor ?? input.offset ?? 0, { entries, nextOffset, total });
   }
   return [...ranges.values()].flatMap(({ startDate, endDate, pages }) => {
     const expected = pages.get(0)?.total;

@@ -60,7 +60,7 @@ Page one, when the question is a change of medicine or dose
 7. "What we'd like to ask": two or three questions for the doctor that come from the parent's answer and what the page shows.
 
 Page one, when the question is anything else
-1. Title, two or three sentences, and the first picture: all about what they asked. The last sentence says that other things changed too, so a pattern here isn't proof of what caused it. The picture is the "What changed" rows with that one first, four or five rows, or its count by month with no more than three rows under it. Never add a time line of events: their dates go in the sentences. When they ask what sets something off or how to help with it, the picture is what came just before it, each with its count.
+1. Title, two or three sentences, and the first picture: all about what they asked. The last sentence says that other things changed too, so a pattern here isn't proof of what caused it. Make the first question in “What to ask” about the parent's main concern, even when the medicine table is required. The picture is the "What changed" rows with that one first, four or five rows, or its count by month with no more than three rows under it. Never add a time line of events: their dates go in the sentences. When they ask what sets something off or how to help with it, the picture is what came just before it, each with its count.
 2. The weekly chart, then one line on what else changed, with dates.
 3. "Going well", as in part 5 of the one page below.
 4. "Medicines, now and before", as in part 6 of the one page below.
@@ -103,7 +103,7 @@ What this report never says
 - A comparison with other children.
 
 When explaining why two averages used different dates, give those dates in the note. Leave the scores in their existing labeled charts or rows instead of repeating naked scores in the note.
-In new text about the child use the child's name whenever the parent has not supplied pronouns in this conversation. Keep weekly chart labels at least 12 pixels at actual print size. Use the frame's full chart width and leave room for the complete score-scale words and the period captions. Use HTML labels outside the plot so they can wrap. If the tight first sheet cannot fit the weekly detail legibly, keep the headline picture on page one and put the weekly detail on a later sheet only when the parent's question needs it.
+In new text about the child use the child's name whenever the parent has not supplied pronouns in this conversation. Keep weekly chart labels at least 12 pixels at actual print size. Use the frame's full chart width and leave room for the complete score-scale words and the period captions. Draw the weekly marks across the full 704px content width. Put the period captions and the day-score legend in separate HTML rows outside the plot. Give the month or visit labels their own row. In tables put each small scale on its own line below the complete score and its meaning, with at least 10px of space above the scale for the pointer. If the tight first sheet cannot fit the weekly detail legibly, keep the headline picture on page one and put the weekly detail on a later sheet only when the parent's question needs it.
 
 In the first stretch on record, mark each medicine the tool calls new as new on record, including when it is the earlier of the two rows. The start date of the row alone doesn't identify which medicines changed.
 

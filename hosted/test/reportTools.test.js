@@ -142,7 +142,7 @@ describe('Hosted report tools', function () {
       const family = await parent({ [FEED]: feedOf(cards) });
       const answer = await stand.ask(family, 'read_journal_entries', { startDate: '2026-11-01', endDate: '2026-11-30' });
       expect(answer).to.deep.equal({
-        childName: 'Maya Thompson', startDate: '2026-11-01', endDate: '2026-11-30', total: 2, shown: 2, nextOffset: null,
+        childName: 'Maya Thompson', startDate: '2026-11-01', endDate: '2026-11-30', total: 2, shown: 2, nextPage: null, nextOffset: null,
         entries: [
           { journalEntryId: 'entry-1', date: '2026-11-08', weekday: 'Sunday', shownAt: '2026-11-08T20:30', author: 'Ruth Thompson', authorRole: 'parentGuardian', words: 'um supper was good 1', hashtags: ['#Supper'] },
           { journalEntryId: 'entry-2', date: '2026-11-08', weekday: 'Sunday', shownAt: '2026-11-07T07:10', author: 'Kim Reyes', authorRole: null, words: 'um supper was good 2', hashtags: [] }
@@ -161,13 +161,19 @@ describe('Hosted report tools', function () {
       const claude = await stand.claude(family, 'auto');
       const read = [];
       let pages = 0;
-      for (let offset = 0; offset !== null; pages++) {
-        const answer = await claude.call('read_journal_entries', { startDate: '2026-11-01', endDate: '2026-11-30', offset });
+      for (let request = { startDate: '2026-11-01', endDate: '2026-11-30' }; request !== null; pages++) {
+        const answer = await claude.call('read_journal_entries', request);
         expect(answer.length).to.be.lessThan(45_000);
-        const { entries, shown, total, nextOffset } = JSON.parse(answer);
+        const { entries, shown, total, nextPage } = JSON.parse(answer);
         expect([entries.length, total]).to.deep.equal([shown, 130]);
         read.push(...entries);
-        offset = nextOffset;
+        expect(read.length).to.be.at.most(cards.length);
+        if (nextPage) expect(nextPage).to.have.all.keys('cursor');
+        if (pages === 0) {
+          expect(await stand.ask(family, 'read_journal_entries', { ...nextPage, offset: 10 }))
+            .to.equal('Error: To continue reading, send nextPage from the previous answer unchanged.');
+        }
+        request = nextPage;
       }
       await claude.close();
       expect(read.map(({ journalEntryId, words }) => [journalEntryId, words])).to.deep.equal(cards.map(({ journalEntryId, text }) => [journalEntryId, text]));
@@ -197,6 +203,7 @@ describe('Hosted report tools', function () {
       expect(await ask({ startDate: '2026-02-30', endDate: '2026-03-01' })).to.equal('Error: startDate must be a date that exists, written YYYY-MM-DD, such as 2026-12-05.');
       expect(await ask({ startDate: '2026-03-02', endDate: '2026-03-01' })).to.equal('Error: startDate is after endDate. Send the earlier day as startDate.');
       expect(await ask({ startDate: '2025-01-01', endDate: '2026-02-05' })).to.equal('Error: Those dates cover more than 400 days. Ask for 400 days or fewer at a time.');
+      expect(await ask({ cursor: 'not-a-page' })).to.equal('Error: To continue reading, send nextPage from the previous answer unchanged.');
       expect(askedFor(family, family.children[0].childId)).to.have.length(0);
       expect(await ask({ startDate: '2026-01-01', endDate: '2026-02-01' })).to.equal('Error: The journal entries for those dates could not be read. Try again.');
     });

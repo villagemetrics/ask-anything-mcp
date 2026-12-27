@@ -81,12 +81,13 @@ describe('Report tools against the real API', function () {
     const byId = (first, second) => first[0].localeCompare(second[0]);
     const read = [];
     let pages = 0;
-    for (let offset = 0; offset !== null;) {
-      const page = await ask('read_journal_entries', { startDate, endDate, offset });
-      expect(page.total).to.equal(written.length);
-      if (page.nextOffset !== null) expect(page.nextOffset).to.equal(offset + page.entries.length).and.to.be.greaterThan(offset);
+    for (let request = { startDate, endDate }; request !== null;) {
+      const page = await ask('read_journal_entries', request);
+      expect(page).to.include({ total: written.length, startDate, endDate });
       read.push(...page.entries);
-      offset = page.nextOffset;
+      expect(read.length).to.be.at.most(written.length);
+      if (page.nextPage) expect(page.nextOffset).to.equal(read.length).and.to.be.lessThan(written.length);
+      request = page.nextPage;
       pages++;
     }
     expect(pages).to.be.greaterThan(1);

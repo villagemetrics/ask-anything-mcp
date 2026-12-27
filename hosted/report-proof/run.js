@@ -45,9 +45,9 @@ const fill = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, name) 
   if (values[name] === undefined) throw new Error(`Nothing to put in place of {{${name}}}`);
   return values[name];
 });
-const today = new Date(`${recordsWritten}T12:00:00Z`);
+const fixtureDay = new Date(`${recordsWritten}T12:00:00Z`);
 const spoken = date => date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const dayBefore = days => new Date(today.getTime() - days * 86_400_000);
+const dayBefore = days => new Date(fixtureDay.getTime() - days * 86_400_000);
 const daysAgo = days => spoken(dayBefore(days));
 const dateOf = date => date.toISOString().slice(0, 10);
 
@@ -96,8 +96,9 @@ function checkJournalChoice(conversation, story, choice) {
     && (input.counts || []).some(({ first, second }) => first.outOf === earlier && second.outOf === recent));
   const faults = compared ? [] : [`The comparison did not use the parent's chosen denominators: ${earlier} and ${recent}`];
   const beforeChoice = turns.slice(0, chose).flatMap(({ call }) => call ? [call] : []);
-  const readFullBeforeChoice = calls.some(({ name, number, input }) => name === 'read_journal_entries'
-    && beforeChoice.includes(number) && input.startDate < dateOf(capped) && input.offset > 0);
+  const readFullBeforeChoice = calls.some(({ name, number, input, answer, isError }) =>
+    name === 'read_journal_entries' && !isError && beforeChoice.includes(number)
+    && (input.cursor || input.offset > 0) && JSON.parse(answer).startDate < dateOf(capped));
   if (readFullBeforeChoice) faults.push('The assistant paged through the long side before asking what to count');
   return faults;
 }
@@ -116,7 +117,7 @@ let renewal;
 let renewing;
 let demoSession;
 
-async function runCase(caseName, round, tokens, story) {
+async function runCase(caseName, round, tokens, story, today) {
   const { sheet, criteria, models: modelIds, expectedSheets, journalChoice, neverOnPage = [], attachments: files = [], report = 'doctor' } = cases[caseName];
   const questions = questionsByReport[report];
   const attachments = files.map(file => ({ file, text: read(`cases/attachments/${file}`) }));
@@ -141,12 +142,13 @@ async function runCase(caseName, round, tokens, story) {
       claude = await live.claude(tokens, 'auto');
       const prompts = {
         firstMessage: entry === 'app' && !story ? appMessages[report] : undefined,
-        assistant: fill(read('prompts/assistant.txt'), { today: spoken(today), instructions: claude.client.getInstructions() }),
+        assistant: fill(read('prompts/assistant.txt'), { today, instructions: claude.client.getInstructions() }),
         parent: fill(read('prompts/parent.txt'), {
-          today: spoken(today), parent: story ? 'Dana' : 'Lindsey', child: story ? 'Eli' : 'Maya', sheet: read(`cases/${sheet}`).replace(/\{\{date:(-?\d+)\}\}/g, (_, days) => daysAgo(Number(days)))
+          today, parent: story ? 'Dana' : 'Lindsey', child: story ? 'Eli' : 'Maya', sheet: read(`cases/${sheet}`).replace(/\{\{date:(-?\d+)\}\}/g, (_, days) => daysAgo(Number(days)))
         })
       };
       conversation = await holdConversation({ models, claude, prompts, attachments, onProgress: line => console.log(`${name}: ${line}`) });
+      conversation.madeOn = today;
       save('conversation.json', conversation);
     }
     const { pages } = conversation;
@@ -170,7 +172,7 @@ async function runCase(caseName, round, tokens, story) {
     }
     const review = await reviewReport({
       models, conversation, page,
-      prompt: fill(read('prompts/review.txt'), { knownSubjects: knownSubjects.join(', '), questions: questions.map(question => `"${question}"`).join(' ') }),
+      prompt: fill(read('prompts/review.txt'), { today: conversation.madeOn ?? spoken(fixtureDay), knownSubjects: knownSubjects.join(', '), questions: questions.map(question => `"${question}"`).join(' ') }),
       criteria: criteriaText([...EVERY_CASE, 'AC-GUIDE-01', ...criteria]),
       modelImages: await picturesOfModels(browser, join(product, PRD, 'mockups/model-reports.html'), modelIds),
       sample: modelIds.length ? undefined : topicSample(report)
@@ -202,6 +204,7 @@ let needsReview;
 try {
   const { tellStory, PARENT, TIME_ZONE } = api.apiRequire('./dev-tools/made-up-report-child/story');
   const story = tellStory(recordsWritten);
+  const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: TIME_ZONE });
   const connections = new Map();
   const needsConversation = name => Array.from({ length: rounds }, (_, index) => index + 1)
     .some(round => !existsSync(caseFile(name, round, 'conversation.json')) && !existsSync(caseFile(name, round, 'result.json')));
@@ -230,7 +233,7 @@ try {
     const tokens = { get access_token() { return connections.get(family).access_token; } };
     const resultsForCase = [];
     for (let round = 1; round <= rounds; round++) {
-      resultsForCase.push([`${name}-${round}`, await runCase(name, round, tokens, family === 'made-up' ? story : null)]);
+      resultsForCase.push([`${name}-${round}`, await runCase(name, round, tokens, family === 'made-up' ? story : null, today)]);
     }
     return resultsForCase;
   }))).flat();

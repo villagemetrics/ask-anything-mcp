@@ -25,7 +25,7 @@ The answer has the questions to ask, the steps, the rules every report follows, 
 === read_journal_entries ===
 Read every journal entry filed on a range of dates, newest first, in the family's own words. Use this, not a search, to count how often something is mentioned or to say what a pattern is.
 
-- total is how many entries the dates hold. An answer holds about 24. When nextOffset is not null, ask again with offset set to it, until it is null. A count from only some of the pages is wrong.
+- total is how many entries the dates hold. To get each remaining page, call read_journal_entries with the whole nextPage object as the only input. Copy it unchanged. It already holds the dates and the next position. Repeat until nextPage is null. A count from only some of the pages is wrong.
 - words is what the family wrote or said. hashtags were added by the app's AI and can be wrong, so never count from them.
 - date is the day the entry was filed, which is the day its score counts on. Ranges of dates go by it.
 - shownAt is the day and time the app shows for the entry, where the parent is. It is earlier than date when the caregiver marked the entry as being about an earlier day. It is null when the time zone isn't known.
