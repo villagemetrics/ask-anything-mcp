@@ -55,7 +55,8 @@ describe('Hosted tools against the real API', function () {
   let apiRequests;     // every request the API received: { method, path, authorization, body }
   let logged;          // every request record the function wrote
 
-  const today = new Date().toISOString().slice(0, 10);
+  // The API's date-based lookup searches backward from its local calendar date.
+  const today = new Intl.DateTimeFormat('en-CA').format(new Date());
   const MAYA_NOTE = `Maya asked for a break in the calm corner ${randomUUID()}`;
   const NOAH_NOTE = `Noah finished his worksheet with the visual timer ${randomUUID()}`;
 

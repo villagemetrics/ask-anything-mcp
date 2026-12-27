@@ -118,14 +118,16 @@ VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service np
 # workflowRules.txt. See the header of the file.
 VM_API_CHECKOUT=../api node hosted/test/live/assistantExerciseBridge.js
 
-# The report proof: a real model makes doctor reports from a made-up child's records while a
+# The report proof: a real model makes eight kinds of reports from synthetic development records while a
 # second one plays the parent, and every number on the page is traced to its source. About
 # $1 to $3 and ten minutes a case. See the header of the file.
 VM_API_CHECKOUT=../api PRODUCT_CHECKOUT=../product CHROMIUM_PATH=/usr/bin/chromium \
   node hosted/report-proof/run.js 2026-12-26
 ```
 
-The report tools' live checks, and the report proof, read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran.
+The report tools' live checks and some of the report proofs read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran. The other proof cases use the development demo family and synthetic school files. Run those cases together so they share one kept connection. The proof stops if keeping the earlier demo connection is unavailable.
+
+When a demo proof will need reruns, create `hosted/report-proof/runs` first. Make a private directory inside it with `mktemp -d hosted/report-proof/runs/demo.XXXXXX` and set `REPORT_DEMO_STATE` to a file named `connection` inside that directory. Reuse that path on retries so the proof renews its own approval. The file holds a development refresh credential. Keep it in the ignored private directory and remove it once the proof is complete. If a terminated process left a `connection.lock` file, confirm its recorded process has stopped before removing only the lock and resuming. Set `REPORT_RESUME_RUN` to the interrupted run's timestamped directory name and use the same criteria, case names, date and entry mode. It keeps results already written and reviews saved conversations before generating any still missing. Start a new run to verify corrected guides.
 
 ### Checking What Development Is Running
 

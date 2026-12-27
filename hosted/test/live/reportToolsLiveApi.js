@@ -75,16 +75,23 @@ describe('Report tools against the real API', function () {
   });
 
   it('reads every entry of a period once across its pages', async () => {
-    const { startDate, endDate } = story.newest.before;
+    const endDate = story.today;
+    const startDate = daysBefore(endDate, 364);
+    const written = story.entries.filter(({ date }) => date >= startDate && date <= endDate);
+    const byId = (first, second) => first[0].localeCompare(second[0]);
     const read = [];
+    let pages = 0;
     for (let offset = 0; offset !== null;) {
       const page = await ask('read_journal_entries', { startDate, endDate, offset });
+      expect(page.total).to.equal(written.length);
+      if (page.nextOffset !== null) expect(page.nextOffset).to.equal(offset + page.entries.length).and.to.be.greaterThan(offset);
       read.push(...page.entries);
-      expect(page.total).to.equal(story.count('hitting', story.newest.before).outOf);
       offset = page.nextOffset;
+      pages++;
     }
-    const written = story.entries.filter(({ date }) => date >= startDate && date <= endDate);
-    expect(read.map(({ words }) => words).sort()).to.deep.equal(written.map(({ text }) => text).sort());
+    expect(pages).to.be.greaterThan(1);
+    expect(read.map(({ journalEntryId, date, words }) => [journalEntryId, date, words]).sort(byId))
+      .to.deep.equal(written.map(({ id, date, text }) => [id, date, text]).sort(byId));
   });
 
   it('reads 400 days of scores and entries well inside the tools\' time limit', async () => {

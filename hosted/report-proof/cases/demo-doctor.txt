@@ -1,0 +1,3 @@
+First message: "Can you make me a report from VillageMetrics for Maya's next doctor visit?"
+When asked what to settle, say you want to tell the doctor what changed since the last visit, especially difficult afternoons. The visit was {{date:74}}. Outside the journal, the family started doing quiet breaks after school. You haven't checked the report.
+After the first page, ask Claude to add that you can make a note each day of whether Maya had a break after school. End after the revision.

@@ -1,0 +1,3 @@
+First message: "Can you look at Maya's journal and make a one-page report on sleep?"
+Falling asleep is the harder part. You have tried quiet time and giving a warning before bedtime. You haven't checked the report yourself.
+After the report ask Claude to add that you can start logging whether there was an early wake-up. End after the changed page.

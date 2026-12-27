@@ -12,6 +12,7 @@ import { addDays, daysThrough, todayIn } from '../../src/reports/calendar.js';
 import { DEVICE_INSTRUCTION } from './deviceInstruction.js';
 import { startHostedStand } from './hostedStand.js';
 
+const REPORTS = ['doctor', 'specialist', 'school', 'therapist', 'caregiver', 'sleep', 'behavior', 'medicine'];
 const REPORT_TOOLS = ['get_report_guide', 'read_journal_entries', 'get_day_scores', 'get_medicine_history', 'check_comparisons'];
 const FEED = 'GET /v1/feed/:childId';
 const DAY_SCORES = 'GET /v1/children/:childId/day-scores';
@@ -60,49 +61,56 @@ describe('Hosted report tools', function () {
   }
   const askedFor = (family, path) => stand.sent(family).filter(request => request.path.endsWith(path));
 
-  describe('the doctor guide', function () {
-    it('AC-GUIDE-02, AC-REPORT-01: gives the questions in the app\'s words, the page and the real logo, with no child selected', async function () {
-      const family = await parent({ select: false });
-      const guide = await stand.ask(family, 'get_report_guide', { report: 'doctor' });
-      const questions = JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')).doctor;
-      expect(questions).to.have.length(3);
-      expect(guide).to.include(questions.map((question, index) => `${index + 1}. ${question}`).join('\n'));
-      const logo = readFileSync(reports('text/villagemetrics-logo.svg'), 'utf8');
-      expect(guide).to.include(logo.trim());
-      // Compared by eye with product/assets/logo-package/less-padding-logos/VM_logo_side_grey_text_transparent.png. Compare again before changing this.
-      expect(createHash('sha256').update(logo).digest('hex')).to.equal('408958afbf3f87eb68815ea1b41c3b0cd7236852edd6fc0c0e70b9f42d8e8ddb');
-      expect(guide.length).to.be.lessThan(45_000);
-      expect(guide).to.not.match(/\{\{/);
-    });
-
-    it('AC-GUIDE-08, AC-TOOLS-02: no words of ours name Claude or send the parent to their device', async function () {
+  describe('report guides', function () {
+    it('AC-GUIDE-01, AC-GUIDE-02, AC-REPORT-01: offers every report and gives its questions, page and real logo with no child selected', async function () {
       const family = await parent({ select: false });
       const claude = await stand.claude(family, 'auto');
-      const said = [claude.client.getInstructions(), await claude.call('get_report_guide', { report: 'doctor' }),
-        ...(await claude.tools()).filter(({ name }) => REPORT_TOOLS.includes(name)).map(tool => JSON.stringify(tool))];
-      await claude.close();
-      expect(said).to.have.length(7);
-      for (const words of said) {
-        expect(words).to.not.match(/claude|anthropic|artifact/i);
-        expect(words).to.not.match(DEVICE_INSTRUCTION);
+      try {
+        const questions = JSON.parse(readFileSync(reports('report-questions.json'), 'utf8'));
+        const logo = readFileSync(reports('text/villagemetrics-logo.svg'), 'utf8');
+        // Compared by eye with product/assets/logo-package/less-padding-logos/VM_logo_side_grey_text_transparent.png. Compare again before changing this.
+        expect(createHash('sha256').update(logo).digest('hex')).to.equal('408958afbf3f87eb68815ea1b41c3b0cd7236852edd6fc0c0e70b9f42d8e8ddb');
+        const tools = (await claude.tools()).filter(({ name }) => REPORT_TOOLS.includes(name));
+        const definition = tools.find(({ name }) => name === 'get_report_guide');
+        expect(definition.inputSchema.properties.report.enum).to.deep.equal(REPORTS);
+        const instructions = claude.client.getInstructions();
+        const guideTitles = {
+          doctor: 'THIS REPORT: A VISIT WITH THE DOCTOR',
+          specialist: 'FOR A NEW SPECIALIST',
+          school: 'FOR A SCHOOL OR IEP TEAM',
+          therapist: 'FOR A THERAPIST',
+          caregiver: 'FOR A NEW CAREGIVER',
+          sleep: 'ONE THING: SLEEP',
+          behavior: 'ONE THING: A BEHAVIOR',
+          medicine: 'ONE THING: A MEDICINE'
+        };
+        for (const report of REPORTS) {
+          expect(instructions).to.include(report);
+          expect(definition.description).to.include(`"${report}"`);
+          const asked = questions[report].map((question, index) => `${index + 1}. ${question
+            .replace('{{childName}}', "[the child's name]").replace('{{assistantName}}', '[your own name]')}`).join('\n');
+          const guide = await claude.call('get_report_guide', { report });
+          expect(guide).to.include(guideTitles[report]).and.include(asked).and.include(logo.trim());
+          expect(guide.length).to.be.lessThan(45_000);
+          expect(guide).to.not.match(/\{\{/);
+          // AC-GUIDE-08 / AC-TOOLS-02: any connected assistant can use the guide without setup.
+          expect(guide).to.not.match(/claude|anthropic|artifact/i).and.to.not.match(DEVICE_INSTRUCTION);
+        }
+        for (const words of [instructions, ...tools.map(tool => JSON.stringify(tool))]) {
+          expect(words).to.not.match(/claude|anthropic|artifact/i).and.to.not.match(DEVICE_INSTRUCTION);
+        }
+        expect(await stand.ask(family, 'get_report_guide', { report: 'vacation' }))
+          .to.equal(`Error: There is no guide for that report. Send one of: ${REPORTS.join(', ')}.`);
+        expect(askedFor(family, '/report-guides').map(({ body }) => body.report)).to.deep.equal(REPORTS);
+      } finally {
+        await claude.close();
       }
     });
 
     it('AC-GUIDE-02: every report\'s questions are the app\'s, byte for byte', function () {
       // The app's copy, src/constants/report-questions.json in app-frontend, comes with the app's screens and is checked against the same hash.
       expect(createHash('sha256').update(readFileSync(reports('report-questions.json'))).digest('hex')).to.equal(QUESTIONS_SHA256);
-      expect(Object.keys(JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')))).to.deep.equal(
-        ['doctor', 'specialist', 'school', 'therapist', 'caregiver', 'sleep', 'behavior', 'medicine']);
-    });
-
-    it('offers only the reports that have a guide', async function () {
-      const family = await parent({ select: false });
-      const claude = await stand.claude(family, 'legacy');
-      const { inputSchema } = (await claude.tools()).find(({ name }) => name === 'get_report_guide');
-      await claude.close();
-      expect(inputSchema.properties.report.enum).to.deep.equal(['doctor']);
-      expect(await stand.ask(family, 'get_report_guide', { report: 'school' })).to.equal('Error: There is no guide for that report. Send one of: doctor.');
-      expect(askedFor(family, '/report-guides')).to.have.length(0);
+      expect(Object.keys(JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')))).to.deep.equal(REPORTS);
     });
 
     it('AC-USE-01: tells the API which guide was asked for, and gives the guide whatever the API answers', async function () {

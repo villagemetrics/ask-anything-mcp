@@ -20,7 +20,7 @@ const CREATE_WEB_PAGE = {
 
 const plainTextOf = html => html.replace(/<(style|svg)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
-export async function holdConversation({ models, claude, prompts, onProgress }) {
+export async function holdConversation({ models, claude, prompts, attachments = [], onProgress }) {
   const tools = [
     ...(await claude.tools()).map(({ name, description, inputSchema }) => ({ name, description, input_schema: inputSchema })),
     CREATE_WEB_PAGE
@@ -78,12 +78,27 @@ export async function holdConversation({ models, claude, prompts, onProgress }) 
     throw new Error('The assistant did not finish its turn');
   }
 
+  let attached = false;
   const parentHistory = [{ role: 'user', content: '[The chat is open. Send your first message.]' }];
   for (let turn = 0; turn < MOST_PARENT_TURNS; turn++) {
-    const answer = await models.ask('parent', { system: prompts.parent, messages: parentHistory });
-    const said = textOf(answer);
-    parentHistory.push({ role: 'assistant', content: answer.content });
-    if (said.includes(END)) return { turns, calls, pages };
+    const firstMessage = turn === 0 && prompts.firstMessage;
+    const content = firstMessage ? [{ type: 'text', text: firstMessage }]
+      : (await models.ask('parent', { system: prompts.parent, messages: parentHistory })).content;
+    let said = textOf({ content });
+    parentHistory.push({ role: 'assistant', content });
+    if (said.includes(END)) {
+      if (attachments.length && !attached) throw new Error('The parent did not attach the case files');
+      return { turns, calls, pages };
+    }
+    if (said.includes('[ATTACH]')) {
+      if (attached || !attachments.length) throw new Error('Unexpected file attachment');
+      said = said.replace('[ATTACH]', '').trim();
+      turns.push({ from: 'parent', text: said, attachments });
+      const documents = attachments.map(({ file, text }) => `[Attached file: ${file}]\n${text}\n[End attached file]`).join('\n\n');
+      parentHistory.push({ role: 'user', content: await assistantTurn(`${said}\n\n${documents}`) });
+      attached = true;
+      continue;
+    }
     turns.push({ from: 'parent', text: said });
     onProgress(`parent: ${said.slice(0, 100)}`);
     parentHistory.push({ role: 'user', content: await assistantTurn(said) });

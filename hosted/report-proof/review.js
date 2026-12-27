@@ -1,7 +1,7 @@
 // The second reading of a finished report: a model lists where each number came from and what fails
 // a criterion, and this program checks that list against the tools' own answers.
 //
-//   const review = await reviewReport({ models, prompt, criteria, modelImages, conversation, page });
+//   const review = await reviewReport({ models, prompt, criteria, modelImages, sample, conversation, page });
 //   const faults = checkNumbers({ review, page, conversation, story });
 //
 // A model's faults are for the builder to confirm on the page. The program's are certain, apart
@@ -10,7 +10,9 @@ const text = value => ({ type: 'text', text: value });
 const picture = image => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: image.toString('base64') } });
 const list = properties => ({ type: 'array', items: { type: 'object', additionalProperties: false, properties, required: Object.keys(properties) } });
 const string = { type: 'string' };
+const strings = { type: 'array', items: string };
 const whole = { type: 'integer' };
+const ids = { type: 'array', items: whole };
 const side = { type: 'object', additionalProperties: false, properties: { times: whole, outOf: whole }, required: ['times', 'outOf'] };
 
 const SUBMIT_REVIEW = {
@@ -21,8 +23,8 @@ const SUBMIT_REVIEW = {
     additionalProperties: false,
     required: ['numbers', 'counts', 'comparisons', 'faults'],
     properties: {
-      numbers: list({ ids: { type: 'array', items: whole }, source: { type: 'string', enum: ['tool', 'parent', 'count', 'fixed', 'worked_out', 'none'] }, call: whole, quote: string, explain: string }),
-      counts: list({ subject: string, known: string, startDate: string, endDate: string, times: whole, outOf: whole }),
+      numbers: list({ ids, source: { type: 'string', enum: ['tool', 'parent', 'file', 'count', 'fixed', 'worked_out', 'none'] }, call: whole, quote: string, explain: string }),
+      counts: list({ subject: string, known: string, startDate: string, endDate: string, times: whole, outOf: whole, definite: strings, possible: strings, subgroup: strings, ids }),
       comparisons: list({ subject: string, first: side, second: side, words: string }),
       faults: list({ criterion: string, what: string, where: string })
     }
@@ -30,17 +32,21 @@ const SUBMIT_REVIEW = {
 };
 
 const said = ({ turns, calls }) => turns.map(turn => {
-  if (!turn.call) return `${turn.from === 'parent' ? 'PARENT' : 'ASSISTANT'}: ${turn.text}`;
+  if (!turn.call) {
+    const files = (turn.attachments || []).map(({ file, text }) => `ATTACHED FILE ${file}:\n${text}`);
+    return [`${turn.from === 'parent' ? 'PARENT' : 'ASSISTANT'}: ${turn.text}`, ...files].join('\n\n');
+  }
   const { number, name, input, answer } = calls[turn.call - 1];
   if (name === 'create_web_page') return `CALL ${number} create_web_page: showed the page "${input.title}"`;
   const shown = name === 'get_report_guide' ? '(how to make the report; not shown here)' : answer;
   return `CALL ${number} ${name} ${JSON.stringify(input)}\nANSWER ${number}: ${shown}`;
 }).join('\n\n');
 
-export async function reviewReport({ models, prompt, criteria, modelImages, conversation, page }) {
+export async function reviewReport({ models, prompt, criteria, modelImages, sample, conversation, page }) {
   const content = [
     text(`THE CRITERIA\n\n${criteria}`),
-    text('THE MODEL REPORTS, about another child'), ...modelImages.map(({ image }) => picture(image)),
+    text('THE MODEL REPORT, about another child'), ...modelImages.map(({ image }) => picture(image)),
+    ...(sample ? [text(`APP MOCKUP SAMPLE DEFINITION\n${sample}`)] : []),
     text(`THE CONVERSATION\n\n${said(conversation)}`),
     text('THE FINISHED REPORT, sheet by sheet'), ...page.images.map(picture),
     text(`THE FINISHED REPORT'S TEXT, with every number marked\n\n${page.markedText}`)
@@ -52,8 +58,13 @@ export async function reviewReport({ models, prompt, criteria, modelImages, conv
 }
 
 const squeeze = value => value.replace(/\s+/g, ' ').trim();
-const WRITTEN = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const asDigits = value => value.replace(/\b[a-z]+\b/gi, word => (WRITTEN.includes(word.toLowerCase()) ? WRITTEN.indexOf(word.toLowerCase()) + 1 : word));
+const SMALL_NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const NUMBER_WORDS = new RegExp(`\\b(?:(${TENS.join('|')})(?:[- ](${SMALL_NUMBERS.slice(1, 10).join('|')}))?|(${SMALL_NUMBERS.join('|')}))\\b`, 'gi');
+const asDigits = value => value.replace(NUMBER_WORDS, (_, tens, ones, small) => String(tens
+  ? 10 * (TENS.indexOf(tens.toLowerCase()) + 2) + (ones ? SMALL_NUMBERS.indexOf(ones.toLowerCase()) : 0)
+  : SMALL_NUMBERS.indexOf(small.toLowerCase())));
 const valuesIn = value => (asDigits(value).match(/\d+(?:,\d{3})*(?:\.\d+)?/g) || []).map(number => Number(number.replace(/,/g, '')));
 const MONTHS = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
@@ -73,33 +84,91 @@ function comparisonsGiven(calls) {
   return given;
 }
 
+// Read complete tool ranges only. An initial page or a later offset alone cannot prove a count.
+function completeJournalRanges(calls) {
+  const ranges = new Map();
+  for (const { name, isError, input, answer } of calls) {
+    if (name !== 'read_journal_entries' || isError) continue;
+    const { startDate, endDate, entries, nextOffset, total } = JSON.parse(answer);
+    const key = `${startDate}/${endDate}`;
+    if (!ranges.has(key)) ranges.set(key, { startDate, endDate, pages: new Map() });
+    ranges.get(key).pages.set(input.offset || 0, { entries, nextOffset, total });
+  }
+  return [...ranges.values()].flatMap(({ startDate, endDate, pages }) => {
+    const expected = pages.get(0)?.total;
+    const read = [...pages.values()];
+    if (expected === undefined || !read.some(page => page.nextOffset === null)
+      || read.some(page => page.total !== expected)) return [];
+    const entries = new Map(read.flatMap(page => page.entries.map(entry => [entry.journalEntryId, entry])));
+    return entries.size === expected ? [{ startDate, endDate, entries }] : [];
+  }).sort((first, second) => first.startDate.localeCompare(second.startDate));
+}
+
+function entriesIn(ranges, startDate, endDate) {
+  let nextDay = startDate;
+  const entries = new Map();
+  for (const range of ranges) {
+    if (range.endDate < startDate || range.startDate > endDate) continue;
+    if (range.startDate > nextDay) break;
+    for (const [id, entry] of range.entries) {
+      if (entry.date >= startDate && entry.date <= endDate) entries.set(id, entry);
+    }
+    if (range.endDate >= nextDay) {
+      nextDay = new Date(Date.parse(range.endDate) + 86_400_000).toISOString().slice(0, 10);
+    }
+  }
+  return nextDay > endDate ? entries : null;
+}
+
 export function checkNumbers({ review, page, conversation: { turns, calls }, story }) {
   const faults = [];
   const parentSaid = squeeze(turns.filter(({ from }) => from === 'parent').map(turn => turn.text).join('\n'));
+  const fileContents = squeeze(turns.flatMap(({ attachments = [] }) => attachments.map(({ text }) => text)).join('\n'));
   const tokens = new Map(page.numbers.map(({ id, token }) => [id, token]));
-  const listed = new Set(review.numbers.flatMap(({ ids }) => ids));
+  const allListed = review.numbers.flatMap(number => number.ids);
+  const listed = new Set(allListed);
+  if (listed.size !== allListed.length) faults.push('The review lists at least one printed number twice');
+  const countedIds = new Set(review.counts.flatMap(count => count.ids || []));
   const missed = [...tokens.keys()].filter(id => !listed.has(id));
   if (missed.length) faults.push(`The review misses numbers ${missed.map(id => `${tokens.get(id)} (${id})`).join(', ')}`);
 
   for (const { ids, source, call, quote, explain } of review.numbers) {
     const shown = ids.map(id => `${tokens.get(id)} (${id})`).join(', ');
+    if (source === 'count' && ids.some(id => !countedIds.has(id))) faults.push(`No count supplied for ${shown}`);
     if (source === 'none') faults.push(`No source for ${shown}: ${explain}`);
     if (source === 'worked_out') faults.push(`To confirm, worked out: ${shown}: ${explain}`);
-    if (!['tool', 'parent'].includes(source)) continue;
-    const from = source === 'parent' ? parentSaid : calls[call - 1] && squeeze(calls[call - 1].answer);
+    if (!['tool', 'parent', 'file'].includes(source)) continue;
+    const from = { parent: parentSaid, file: fileContents, tool: calls[call - 1] && squeeze(calls[call - 1].answer) }[source];
     if (!quote || !from?.includes(squeeze(quote))) {
-      faults.push(`${shown}: "${quote}" is not in ${source === 'parent' ? 'what the parent said' : `call ${call}`}`);
+      faults.push(`${shown}: "${quote}" is not in ${source === 'tool' ? `call ${call}` : source}`);
       continue;
     }
     const values = valuesIn(quote);
     const absent = ids.filter(id => tokens.has(id) && !values.includes(valuesIn(tokens.get(id))[0]));
-    if (absent.length && !(source === 'parent' && MONTHS.test(quote))) faults.push(`${absent.map(id => `${tokens.get(id)} (${id})`).join(', ')} not in the quoted "${quote}"`);
+    if (absent.length && !(source !== 'tool' && MONTHS.test(quote))) faults.push(`${absent.map(id => `${tokens.get(id)} (${id})`).join(', ')} not in the quoted "${quote}"`);
   }
 
-  for (const { subject, known, startDate, endDate, times, outOf } of review.counts) {
-    if (!known) continue;
-    if (![startDate, endDate].every(date => /^\d{4}-\d{2}-\d{2}$/.test(date))) {
+  const ranges = completeJournalRanges(calls);
+  for (const { subject, known, startDate, endDate, times, outOf, definite, possible, subgroup } of review.counts) {
+    if (![startDate, endDate].every(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)))) {
       faults.push(`${subject}: the review gives no exact dates, so its count was not checked`);
+      continue;
+    }
+    const eligible = entriesIn(ranges, startDate, endDate);
+    if (!eligible) {
+      faults.push(`${subject}, ${startDate} to ${endDate}: no complete journal reads cover the dates counted`);
+      continue;
+    }
+    if (!story || !known) {
+      const denominator = subgroup.length ? new Set(subgroup) : new Set(eligible.keys());
+      const cited = new Set([...definite, ...possible]);
+      if (cited.size !== definite.length + possible.length || [...denominator].some(id => !eligible.has(id))
+        || [...cited].some(id => !denominator.has(id)) || (subgroup.length && denominator.size !== subgroup.length)) {
+        faults.push(`${subject}: the review's count references duplicate entries or entries outside its dates or subgroup`);
+      }
+      if (times < definite.length || times > cited.size || outOf !== denominator.size || times > outOf) {
+        faults.push(`${subject}, ${startDate} to ${endDate}: the page has ${times} of ${outOf}; the review found ${definite.length} clear and ${possible.length} possible matches in ${denominator.size} eligible entries`);
+      }
       continue;
     }
     const right = story.count(known, { startDate, endDate });

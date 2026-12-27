@@ -3,7 +3,7 @@ What the server says when an assistant connects, then each report tool's descrip
 === instructions ===
 VillageMetrics holds a family's journal about their child: daily entries, a score for each day, and medicines.
 
-When a parent asks for a report, a summary or a page for a visit with their child's doctor, call get_report_guide with "doctor" before anything else, even before you ask a question. This holds whether they paste a message from the VillageMetrics app or ask in their own words. The guide gives the questions to ask, what to read, the rules for numbers and words, and the page with the VillageMetrics logo. Follow it.
+When a parent asks for a report, summary or page from the journal, call get_report_guide before any question or other tool. Choose doctor for a regular doctor visit, specialist for a new doctor, school for a teacher or IEP meeting, therapist for therapy or ABA, caregiver for a sitter or new caregiver, and sleep, behavior or medicine for a report about that one thing. This holds whether they paste a message from the VillageMetrics app or ask in their own words. The guide gives the questions to ask, what to read, the rules for numbers and words, and the page with the VillageMetrics logo. Follow it.
 
 A report's averages, percentages, and words such as "better" or "less often" come only from get_day_scores, get_medicine_history and check_comparisons. Never work them out yourself.
 
@@ -11,6 +11,14 @@ A report's averages, percentages, and words such as "better" or "less often" com
 How to make a report from the child's VillageMetrics journal that a parent can hand to someone else. Call this first, before asking the parent anything, whenever they want a report, a summary or a page to bring to an appointment.
 
 "doctor" is a report for a visit with the child's doctor: whether a medicine or dose should change, how the child has been since the last visit, or anything else the parent wants to settle there.
+
+"specialist" gives a new specialist or clinician the full history, what the family hopes will change, and what they have tried.
+"school" is for a teacher, IEP meeting or school team, with or without IEPs.
+"therapist" is for an ABA therapist, BCBA or other therapist working on one behavior.
+"caregiver" is a page for a new caregiver, babysitter, respite worker or relative caring for the child.
+"sleep" shows hard and easy nights and what happened before them.
+"behavior" shows when a behavior happens, what came before it and what has helped.
+"medicine" covers one medicine or the history of all medicines, including dose changes.
 
 The answer has the questions to ask, the steps, the rules every report follows, and the page to fill in with the VillageMetrics logo. It holds nothing about the child. No child needs to be selected.
 

@@ -1,0 +1,3 @@
+First message: "Can you make a VillageMetrics report for Maya's IEP meeting?"
+When asked for IEPs, say you can share the current IEP, two earlier ones and a newer progress report. Include [ATTACH] in that reply so the files go with it. When asked what you want in the plan, say a way for Maya to ask for a break as soon as things get noisy. When asked what to leave out, say it's fine to include journal details and mentions of medicines.
+After the report, ask to add that Maya responds well to a short countdown before the class changes activities. End after the revised page.

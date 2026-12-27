@@ -1,0 +1,3 @@
+First message: "Can you make a report about one of Maya's medicines using the journal?"
+When asked, choose guanfacine, or if that's not on record pick the current medicine Claude offers first. Outside VillageMetrics you know Maya sometimes took a vitamin from the family, but you do not know the date or dose.
+After the report ask to add that you want to bring the bottles to the next appointment. End after the changed page.

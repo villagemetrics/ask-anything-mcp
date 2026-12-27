@@ -1,0 +1,15 @@
+FOR A THERAPIST
+
+Ask these questions one at a time:
+{{questions}}
+
+Pick one behavior from the parent's answer. Peek at the journal first to offer specific choices; if they're unsure, say which behaviors appear and how often, and offer a choice. If they give no direction, use the behavior the entries describe most clearly in the last four months and tell them what you chose. Ask for no files.
+
+Read the full dates allowed by the counting rules. List each occurrence with its day, what happened just before, what the family did, and what the entry actually says happened next. Use the words of the entry, including for the date and for whether a hard night preceded it. Mark missing outcomes as unrecorded. If a change was only feared or discussed, or it was the same as usual, do not count it as a change of plan. Work out whether sessions, nights or other documented circumstances go with the behavior by comparing like days and sending the full counts to check_comparisons. Use the event day the words give to decide which days had it. For average scores of days with and without it, pass those entries' filed dates to check_comparisons. Keep session gains at home distinct from anything seen only in a session.
+
+Use exactly two letter sheets including after a revision. Plan the room first. Make the timeline compact, use a small table for the response sequence, and shorten labels before writing another sheet.
+
+1. Open with the behavior question or supported finding. The first picture is a timeline or compact set of dated dots, grouped by what came right before each episode. Place days the child asked for a break on the same timeline where the journal supports it, in green. Count requests for space or time alone when the words show a request for a break. Then show what came up on those days and on comparable days without the behavior, using actual counts and the tool's allowed words, including no clear difference. Give what the child responds to or works for and what the family wants to ask. A day score alone cannot tell the therapist what was different.
+2. Show what the family tried and what happened, with one column or row per occurrence. Give its early sign, response and documented ending. What carried over from sessions to home comes next, followed by what to try or track together. If nobody wrote down how long an upset took, offer to start recording it; never estimate it.
+
+Give denominators, dates, unclear differences and other things that changed. Say a pattern isn't proof. If too little was written about this behavior, tell the parent before making the page and offer to use their own observations. Afterward, ask what to change, and show family additions as such.
