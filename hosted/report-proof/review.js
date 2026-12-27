@@ -72,6 +72,11 @@ export async function reviewReport({ models, prompt, criteria, modelImages, samp
   const answer = await models.ask('reviewer', { system: prompt, tools: [SUBMIT_REVIEW], messages: [{ role: 'user', content }] });
   const handedIn = answer.content.find(({ type }) => type === 'tool_use');
   if (!handedIn) throw new Error('The reviewer did not hand in a review');
+  for (const number of handedIn.input.numbers) {
+    if (number.source !== 'tool' || conversation.calls[number.call - 1]?.name !== 'read_journal_entries') continue;
+    number.quote = number.quote.replace(/("journalEntryId"\s*:\s*")(entry-\d+)(")/g,
+      (match, prefix, alias, suffix) => original.has(alias) ? `${prefix}${original.get(alias)}${suffix}` : match);
+  }
   for (const count of handedIn.input.counts) {
     for (const field of ['definite', 'possible', 'subgroup']) {
       count[field] = count[field].map(alias => original.get(alias) || alias);

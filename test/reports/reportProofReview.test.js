@@ -71,10 +71,14 @@ describe('Report review entry labels', function () {
         const transcript = messages[0].content.find(part => part.text?.startsWith('THE CONVERSATION')).text;
         const answers = [...transcript.matchAll(/ANSWER [12]: ([^\n]+)/g)].map(match => JSON.parse(match[1]));
         expect(answers[0].entries[1].journalEntryId).to.equal(answers[1].entries[0].journalEntryId);
-        return { content: [{ type: 'tool_use', input: { counts: [{ definite: ['entry-2'], possible: [], subgroup: [] }] } }] };
+        return { content: [{ type: 'tool_use', input: {
+          numbers: [{ source: 'tool', call: 1, quote: '"journalEntryId":"entry-2","date":"2026-11-20"' }],
+          counts: [{ definite: ['entry-2'], possible: [], subgroup: [] }]
+        } }] };
       }
     };
     const found = await reviewReport({ models, criteria: '', modelImages: [], conversation, page: { images: [], markedText: '' } });
     expect(found.counts[0].definite).to.deep.equal([entry(2).journalEntryId]);
+    expect(found.numbers[0].quote).to.include(`"journalEntryId":"${entry(2).journalEntryId}"`);
   });
 });
