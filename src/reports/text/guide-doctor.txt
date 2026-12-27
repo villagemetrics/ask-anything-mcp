@@ -104,3 +104,7 @@ What this report never says
 
 When explaining why two averages used different dates, give those dates in the note. Leave the scores in their existing labeled charts or rows instead of repeating naked scores in the note.
 In new text about the child use the child's name whenever the parent has not supplied pronouns in this conversation. Keep weekly chart labels at least 12 pixels at actual print size. Use the frame's full chart width and leave room for the complete score-scale words and the period captions. Use HTML labels outside the plot so they can wrap. If the tight first sheet cannot fit the weekly detail legibly, keep the headline picture on page one and put the weekly detail on a later sheet only when the parent's question needs it.
+
+In the first stretch on record, mark each medicine the tool calls new as new on record, including when it is the earlier of the two rows. The start date of the row alone doesn't identify which medicines changed.
+
+Before showing the page, check that every “before” or “since” average and every group of mention counts has its actual dates directly beside it. Use date labels rather than leaving “Before” or “Since” on its own. If the history and the chart use different periods, say so without repeating unlabeled scores. Do not compare a partial month or a slice of one side in words, even when the full side has a clear result.
