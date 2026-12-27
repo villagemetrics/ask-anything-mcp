@@ -54,5 +54,13 @@
   {
     "method": "POST",
     "path": "/v1/children/:childId/journal/email-imports"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/children/:childId/day-scores"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/assistant-connection/report-guides"
   }
 ]

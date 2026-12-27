@@ -1,0 +1,39 @@
+{
+  "doctor": [
+    "What do you most want to settle, such as a change of medicine?",
+    "About when was your last visit?",
+    "What should the doctor know that isn’t in the journal?"
+  ],
+  "specialist": [
+    "What do you hope this doctor can help with?",
+    "What happened before the journal starts?",
+    "What else should this doctor know, such as a diagnosis, allergies or medicines that aren’t in VillageMetrics?"
+  ],
+  "school": [
+    "Do you have {{childName}}’s current IEP and a few earlier ones? You can add them in {{assistantName}}. They’re optional, but they show how each goal has moved.",
+    "What would you most like in the plan?",
+    "Since school will read it, should I leave anything out, such as a medicine?"
+  ],
+  "therapist": [
+    "What do you most want to work on?",
+    "Which skills from sessions should I look for at home?",
+    "What have you tried at home?"
+  ],
+  "caregiver": [
+    "When will they be with {{childName}}?",
+    "Is it OK to mention things like hitting or running off?",
+    "Do you want a blank line for allergies, medicine and who to call?"
+  ],
+  "sleep": [
+    "What’s hardest, falling asleep or staying asleep?",
+    "What have you tried so far?"
+  ],
+  "behavior": [
+    "Which behavior do you want to understand?",
+    "What do you think sets it off?"
+  ],
+  "medicine": [
+    "Which medicine, or all of them?",
+    "Has anything about it changed that isn’t in VillageMetrics?"
+  ]
+}

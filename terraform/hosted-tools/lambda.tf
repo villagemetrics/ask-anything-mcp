@@ -23,6 +23,7 @@ resource "aws_lambda_function" "hosted_tools" {
       VM_API_BASE_URL           = var.api_base_url
       EXCHANGE_SECRET_PARAMETER = local.exchange_secret_parameter
       TOOL_STATE_TABLE          = local.tool_state_table
+      REPORT_TOOLS_ENABLED      = tostring(var.report_tools_enabled)
     }
   }
 

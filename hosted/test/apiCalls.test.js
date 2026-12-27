@@ -39,12 +39,16 @@ describe('Hosted tools: the API calls a request may make', function () {
       getVillageMembers: [':childId'],
       submitProductFeedback: ['It works'],
       putAssistantSelection: ['child-1', null],
-      postEmailImport: [IMPORT_PATHS[0], {}]
+      postEmailImport: [IMPORT_PATHS[0], {}],
+      getDayScores: [':childId', '2026-10-01', '2026-10-31'],
+      recordReportGuideRequest: ['doctor']
     };
     const methods = Object.getOwnPropertyNames(VMApiClient.prototype).filter(name => name !== 'constructor');
     expect(Object.keys(calls).sort(), 'a client method this test does not drive').to.deep.equal(methods.sort());
-    for (const [method, args] of Object.entries(calls)) await client[method](...args);
-    await client.postEmailImport(IMPORT_PATHS[1], {});
+    for (const [method, args] of Object.entries(calls)) {
+      await client[method](...args);
+      if (method === 'postEmailImport') await client.postEmailImport(IMPORT_PATHS[1], {});
+    }
 
     expect(sent.map(config => ({ method: config.method.toUpperCase(), path: config.url }))).to.deep.equal(LISTED);
     for (const config of sent) {
