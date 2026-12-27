@@ -105,12 +105,16 @@ export AWS_PROFILE=vmdev      # Node 22
 
 # The hosted tools against the real API, the import included: adds, repeats, two parents at
 # once, refusals, permission changes, cancellation and a child's deletion. Needs openssl.
+# It also prints the page a report starts from, for which it needs Chromium and pdftotext.
 # About twelve minutes.
-VM_API_CHECKOUT=../api npm run test:hosted-live
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium npm run test:hosted-live
+
+# Only that print check: a few seconds, with no AWS and no API. Run it after changing page-frame.txt.
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium node_modules/.bin/mocha hosted/test/live/reportPagePrintLiveApi.js --timeout 60000 --exit
 
 # The same, plus one paid case (a few cents): added emails go through the journal worker,
 # and the Feed and the day's scores are compared before and after repeated searches.
-VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service npm run test:hosted-live
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service npm run test:hosted-live
 
 # The assistant exercise: serves the hosted tools and a synthetic mailbox over local HTTP so a
 # real model can be asked to import mail, records every tool call and every body sent to the

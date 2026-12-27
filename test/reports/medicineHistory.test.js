@@ -171,6 +171,22 @@ describe('Report medicine history', function () {
       expect(enough.stretches[0]).to.deep.include({ comparedWithPrior: { percent: 23, word: 'better' }, comparedWithAll: { percent: 19, word: 'better' } });
     });
 
+    it('AC-PAGE-02: the longest stretch counts against all medicines once it is more than half their days, and not at half', async function () {
+      // Scored on 1 day in 10, so whether it counts decides the word. The other two hold 100 days between them.
+      const longestOf = days => read({
+        medications: [record('Zinc', morning(5), ago(99 + days), ago(100)), record('Zinc', morning(10), ago(99), ago(60)), record('Zinc', morning(15), ago(59))],
+        analysis: analysisOf([published([['Zinc', morning(5)]], ago(99 + days), ago(100), { dataCoveragePercentage: 0.1 }),
+          published([['Zinc', morning(10)]], ago(99), ago(60), { scoreChangePercentage: 0.1 }),
+          published([['Zinc', morning(15)]], ago(59), NOW, { scoreChangePercentage: 0.23, comparedToAveragePercentage: 0.19 })]),
+        firstScoredDay: ago(99 + days), scoreOn: () => 2.5
+      });
+      const [half, more] = await Promise.all([100, 110].map(longestOf));
+      expect(half.stretches[0].comparedWithAll).to.deep.equal({ percent: 19, word: 'better' });
+      expect(more.stretches[0].comparedWithAll).to.deep.equal({ percent: 19, word: 'little to go on', why: `the longest stretch, from ${ago(209)}: scores on 11 of 110 days` });
+      // The stretch before is looked at on its own.
+      expect(more.stretches[0].comparedWithPrior).to.deep.equal({ percent: 23, word: 'better' });
+    });
+
     it('AC-PAGE-02: a stretch with no scores gives no average and no percent', async function () {
       const none = { averageScore: null, comparedToAveragePercentage: null, dataCoveragePercentage: 0 };
       const { stretches: [now, before] } = await read({

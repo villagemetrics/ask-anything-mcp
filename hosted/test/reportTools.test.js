@@ -85,9 +85,24 @@ describe('Hosted report tools', function () {
           behavior: 'ONE THING: A BEHAVIOR',
           medicine: 'ONE THING: A MEDICINE'
         };
+        // What leads an assistant to the right guide, from the app's message or the parent's own words.
+        expect(instructions).to.include('When a parent asks for a report, summary or page from the journal, call get_report_guide before any question or other tool.')
+          .and.include('This holds whether they paste a message from the VillageMetrics app or ask in their own words.')
+          .and.include('Choose doctor for a regular doctor visit, specialist for a new doctor, school for a teacher or IEP meeting, therapist for therapy or ABA, '
+            + 'caregiver for a sitter or new caregiver, and sleep, behavior or medicine for a report about that one thing.');
+        expect(definition.description).to.include('Call this first, before asking the parent anything, whenever they want a report, a summary or a page to bring to an appointment.');
+        const described = {
+          doctor: /^"doctor" is a report for a visit with the child's doctor/m,
+          specialist: /^"specialist" gives a new specialist or clinician the full history/m,
+          school: /^"school" is for a teacher, IEP meeting or school team/m,
+          therapist: /^"therapist" is for an ABA therapist, BCBA or other therapist/m,
+          caregiver: /^"caregiver" is a page for a new caregiver, babysitter/m,
+          sleep: /^"sleep" shows hard and easy nights/m,
+          behavior: /^"behavior" shows when a behavior happens, what came before it and what has helped/m,
+          medicine: /^"medicine" covers one medicine or the history of all medicines/m
+        };
         for (const report of REPORTS) {
-          expect(instructions).to.include(report);
-          expect(definition.description).to.include(`"${report}"`);
+          expect(definition.description).to.match(described[report]);
           const asked = questions[report].map((question, index) => `${index + 1}. ${question
             .replace('{{childName}}', "[the child's name]").replace('{{assistantName}}', '[your own name]')}`).join('\n');
           const guide = await claude.call('get_report_guide', { report });
@@ -283,7 +298,10 @@ describe('Hosted report tools', function () {
           { name: 'since the visit', first: { startDate: '2025-12-01', endDate: '2025-12-31' }, second: { startDate: '2026-01-01', endDate: '2026-01-31' } },
           { name: 'a few days', first: { dates: ['2026-01-05', '2026-01-06', '2026-01-06'] }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
           { name: 'two years', first: longStretch, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
-          { name: 'average day now', first: longStretch, second: longStretch }
+          { name: 'average day now', first: longStretch, second: longStretch },
+          // 1,096 days, scored on the 214 since the family's first score; and 162 days, scored on the last 10.
+          { name: 'years before the first score', first: { startDate: '2022-01-01', endDate: '2024-12-31' }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
+          { name: 'just begun', first: { startDate: '2024-01-01', endDate: '2024-06-10' }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } }
         ]
       });
       expect(answer.counts).to.deep.equal([{ name: 'hitting', firstPercent: 19, secondPercent: 8, clear: true, direction: 'less' }]);
@@ -302,6 +320,10 @@ describe('Hosted report tools', function () {
       const { first, second } = answer.averages[4];
       expect(first).to.deep.equal({ average: 1.9, meaning: 'hard day', onScale: '35%', scoredDays: 579, days: 731 });
       expect(second).to.deep.equal(first);
+      // Days before the first score don't count, toward half the days or toward 20 (RULE-007).
+      expect(answer.averages[5].first).to.include({ days: 1096, scoredDays: 214 });
+      expect(answer.averages[5].comparison.word).to.equal('better');
+      expect(answer.averages[6].comparison).to.include({ word: 'little to go on', why: 'first: scores on 10 of the 10 days since scores began' });
       const reads = askedFor(family, '/day-scores').slice(1).map(({ query }) => query);
       expect(reads.every(({ startDate, endDate }) => daysThrough(startDate, endDate) <= 400 && startDate >= '2024-06-01')).to.equal(true);
       expect(reads.reduce((days, { startDate, endDate }) => days + daysThrough(startDate, endDate), 0)).to.equal(daysThrough('2024-06-01', '2026-03-31'));

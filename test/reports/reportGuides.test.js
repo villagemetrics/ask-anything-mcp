@@ -3,7 +3,8 @@
 import { expect } from 'chai';
 import { loadReportTexts } from '../../src/reports/reportTexts.js';
 
-const { guideFor, descriptionFor, reports: REPORTS } = loadReportTexts();
+const texts = loadReportTexts();
+const { guideFor, descriptionFor, reports: REPORTS } = texts;
 /** The part of a guide that is this report's own, on one line. */
 const own = report => guideFor(report).split(/\n(?=THIS REPORT:|FOR A|ONE THING:)/)[1].split('\nTHE PAGE\n')[0].replace(/\s+/g, ' ');
 
@@ -40,6 +41,13 @@ function expectInOrder(name, text, parts) {
     rest = rest.slice(at + rest.match(part)[0].length);
   }
 }
+
+/** What page one of a doctor report holds: for a medicine or dose, for another question, and for everything. */
+const pageOnes = () => [
+  partOf('doctor', /Page one, when the question is a change of medicine or dose /, /Page one, when the question is anything else /),
+  partOf('doctor', /Page one, when the question is anything else /, /One page, when the parent wants it to cover everything/),
+  partOf('doctor', /One page, when the parent wants it to cover everything or gives no direction /, /More pages /)
+];
 
 describe('Report guides', function () {
   it('AC-GUIDE-03: the answer about sleep decides the subject, the title, the nights, the comparisons and the closing', function () {
@@ -410,5 +418,236 @@ describe('Report guides', function () {
     ]);
     expect(own('specialist')).to.match(/remove the history, the medicine timeline, “A year ago and now”/);
     expect(own('medicine')).to.match(/leave out the stretches, the history and its timeline, the average day now, what the journal mentions more or less, and any other comparison/);
+  });
+
+  it('AC-GUIDE-02: the questions come before the page, one at a time, with answers from the journal to pick from', function () {
+    expectInEveryGuide(/Work in this order: pick the child, look at the records, ask the questions, read, check every comparison, .*?make the page/,
+      /Ask the questions below one at a time, in order, close to word for word/, /One message holds one question/, /Skip any the parent has already answered/,
+      /Every question in the list is asked, or already answered, before you make the page/,
+      /with each one you can offer two or three short answers the journal suggests\. The parent picks one or uses their own words/);
+    // Each report's own questions stand under its own words for asking them.
+    for (const report of REPORTS) expect(own(report), report).to.match(/(Questions to ask|Ask these questions one at a time:) 1\. .+? 2\. /);
+    expectInEveryGuide(/"I don't know" or "go ahead without that" answers only the question you just asked, so ask the next one\. Skip the rest only when the parent says to stop asking/);
+    // Where each report's suggested answers come from
+    expectEach([
+      ['doctor', /Before the first question, call get_medicine_history and read the newest page of entries\. For question 1, offer the newest change of medicine or dose, .*?and one or two things the newest entries mention most/, /search the journal for a visit and offer its date/,
+        /For question 3, offer something the records show the doctor may not know/],
+      ['specialist', /Before asking, look at the most recent journal page and the current medicines\. Offer a concern the family has written about/], ['school', /Use the entries to offer choices about what the family most wants in the plan/],
+      ['therapist', /Peek at the journal first to offer specific choices/], ['caregiver', /Use the parent’s schedule to suggest practical choices/], ['sleep', /Peek at the journal before asking so you can suggest what the family might want to know/],
+      ['behavior', /Look at recent entries so you can suggest a behavior and situations the family described/],
+      ['medicine', /Look at the medicine history before asking, and offer names from it or all medicines/, /Do not ask which medicine again/]
+    ]);
+  });
+
+  it('AC-GUIDE-06: the school report goes on without IEPs, and no other guide asks for a file', function () {
+    expectEach([['school', /Move on when the parent has no files or wants to continue without them/]]);
+    for (const report of REPORTS.filter(name => name !== 'school')) {
+      // The whole guide, shared rules and page too, less its three mentions that ask the parent for nothing
+      const asks = guideFor(report).replace(/ask for no files|or from a file they added|If you can also make a PDF, offer one/gi, '');
+      expect(asks, report).to.not.match(/\b(files?|documents?|attach\w*|upload\w*|IEPs?|PDFs?|photos?)\b/i);
+    }
+    expectInEveryGuide(/Never ask for anything else before making the report, except where a step here says to/);
+    for (const report of ['specialist', 'therapist', 'caregiver', 'sleep', 'behavior', 'medicine']) expectEach([[report, /ask for no files/i]]);
+  });
+
+  it('AC-MENU-05: a report uses the parent\'s own pronouns for the child, or else the child\'s name', function () {
+    expectInEveryGuide(/Use the pronouns the parent uses for the child\. If they haven't used any, use the child's name and no "he", "she", "his" or "her"/,
+      /The journal's pronouns don't count as the parent's/);
+    // The guides' own words about a child, the page to copy included, guess nothing either.
+    for (const report of REPORTS) expect(guideFor(report).replace('no "he", "she", "his" or "her"', ''), report).to.not.match(/\b(he|she|his|hers?|him)\b/i);
+  });
+
+  it('AC-REPORT-01: every sheet has the real logo and the thin line in its colors at the top', function () {
+    expectInEveryGuide(/Every sheet has the logo exactly as given and the thin colored line under it\. Never draw a logo/, /Put the logo in full on every sheet, or define it once and show it again with <use>/,
+      // The logo's own orange, pink and blue
+      /\.line\{height:3px;[^}]*background:linear-gradient\(90deg,#F79A3E,#EE2A7B 45%,#2F86C8\)\}/,
+      // First on the sheet, the line right under it, then the title
+      /<section class="page"> <div class="top"><div class="logo"><svg.*?<\/svg><\/div><div><b>CHILD<\/b> · For READER<\/div><\/div> <div class="line"><\/div> <h1>TITLE<\/h1>/);
+    expectEach([['school', /Keep each page's logo at the frame's original size/]]);
+  });
+
+  it('AC-REPORT-02: every score has its place on one scale from 1 to 4, red to green, with the four words', function () {
+    expectInEveryGuide(/A day's score runs from 1 to 4: 1 very difficult day, 2 hard day, 3 good day, 4 excellent day/,
+      /Show every score with its own meaning in words right beside it, .*?, and its place on the red-to-green scale\. Scores in one picture can share a scale/,
+      /This holds wherever a score is printed/, /With no room for the words and the scale, leave the score out/,
+      /A pointer's left is that average's onScale, exactly as the tool gives it/, /The small scale beside an average and its words, with the same left/,
+      // The scale to copy, large and small
+      /<div class="s1"><b>1<\/b>Very difficult day<\/div><div class="s2"><b>2<\/b>Hard day<\/div><div class="s3"><b>3<\/b>Good day<\/div><div class="s4"><b>4<\/b>Excellent day<\/div>/,
+      /<b>2\.9<\/b> good day<span class="mini"><span class="s1"><\/span><span class="s2"><\/span><span class="s3"><\/span><span class="s4"><\/span><i style="left:60%"><\/i><\/span>/,
+      // The weekly chart's scale, 4 at the top
+      /<text y="24">4 Excellent<\/text><text y="64">3 Good<\/text><text y="104">2 Hard<\/text><text y="144">1 Very difficult<\/text>/,
+      /<text x="144" y="82">4 Excellent<\/text><text x="144" y="100">3 Good<\/text><text x="144" y="118">2 Hard<\/text><text x="144" y="136">1 Very difficult<\/text>/);
+    expectEach([['doctor', /Every headline or weekly score shows its meaning in words and position on the scale/]]);
+  });
+
+  it('AC-REPORT-03: the title gives the finding or the question, and one picture under it makes the point', function () {
+    expectInEveryGuide(/The title gives the main finding or the question the report answers/, /A report that covers everything is titled by what it is, such as "[^"]+", never by a finding/,
+      /One picture under it makes the point without the text/, /A picture that isn't to scale says so/);
+    expectEach([
+      ['doctor', /1\. Title: the parent's question, such as "[^"]+", or the finding/, /1\. Title, two or three sentences, and the first picture: all about what they asked/, /1\. Title: what it is, such as/],
+      // A whole history, titled by what it is
+      ['specialist', /Page one — “The child's story so far”/],
+      ['school', /Title this page about the goals, such as “Where school and home agree on this year's goals”/, /Open with a side-by-side picture/, /Title this page “What helps \[name\] learn”\. Open with what happens with and without each support/],
+      ['therapist', /Open with the behavior question or supported finding\. The first picture is a timeline/],
+      ['caregiver', /titled “Getting to know \[name\]”/, /The first picture is a small grid/],
+      ['sleep', /a short question or finding as the title, one calendar with a legend/, /A title about a pattern needs a picture that marks the same categories/],
+      ['behavior', /Open with a main question or finding and one picture/, /If the title makes a comparison of any kind, show those two rates together in the first picture/],
+      ['medicine', /The question or title and picture compare the two stretches/]
+    ]);
+  });
+
+  it('AC-REPORT-04: good is green and hard a soft red wherever they show, gray and blue are for neither, and a word agrees', function () {
+    expectInEveryGuide(/Good is always green and hard is always a soft red, and a word beside it says the same thing/,
+      /In a comparison the color and the word both say whether the change is good/, /"More often" alone doesn't say which, so never leave it alone in a color/,
+      /a bar or tile that counts something hard is soft red \(#B4371F\) and one that counts something good is green/,
+      /Blue and gray are only for what is neither, and for telling now from before/, /A result that is "similar" or "little to go on" is gray, never green or red/,
+      /Weeks before are gray and weeks since are blue/, /Medicines taken now are blue \(#1F6FC4\) and past ones gray \(#6B7285\)/,
+      // The scale, red to green, as in mockups/model-reports.html
+      /\.s1\{background:#C4362C;fill:#C4362C;[^}]*\}\.s2\{background:#F2B36F;fill:#F2B36F;[^}]*\}\.s3\{background:#A9D6A6;fill:#A9D6A6;[^}]*\}\.s4\{background:#237A45;fill:#237A45;/,
+      /<rect x="96" y="20"[^>]*fill="#237A45"\/><rect x="96" y="40"[^>]*fill="#A9D6A6"\/><rect x="96" y="80"[^>]*fill="#F2B36F"\/><rect x="96" y="120"[^>]*fill="#C4362C"\/>/,
+      /<rect class="s4" x="150" y="69"[^>]*\/><rect class="s3" x="150" y="87"[^>]*\/><rect class="s2" x="150" y="105"[^>]*\/><rect class="s1" x="150" y="123"/,
+      // The colored words to copy: green, soft red and gray
+      /\.good\{color:#1E7A46;[^}]*\}\.bad\{color:#B4371F;[^}]*\}\.same\{color:#4A5268;[^}]*\}\.little\{color:#6B7285\}/, /\.tile\.good-top\{border-color:#1E7A46\}\.tile\.bad-top\{border-color:#B4371F\}/,
+      /<b class="good">\+18%<\/b> better &nbsp; <b class="bad">-14%<\/b> worse &nbsp; <b class="same">-3%<\/b> similar &nbsp; <span class="little">\+7% little to go on: [^<]+<\/span>/,
+      /Its top is good-top or bad-top, the same as its word, and plain when there is no clear change/, /<div class="tile good-top"><b class="good">Better<\/b><div>Less hitting<\/div>/,
+      /<td class="good">Better<\/td>/);
+    expectEach([['school', /Use soft red for counts of hard moments, even when the difference between groups is unclear/], ['therapist', /Place days the child asked for a break on the same timeline .*?, in green/],
+      ['sleep', /hard in soft red, easy in green when the entry actually reports an easy night as defined above, and unclear or unrecorded in gray/], ['doctor', /a count is never colored without its word/]]);
+  });
+
+  it('AC-REPORT-05: every fact comes from the records, the parent or a file, with the entries or days and the dates behind it', function () {
+    expectInEveryGuide(/Every number, date and quote comes from a VillageMetrics tool, from the parent in this chat, or from a file they added\. If you can't point to where it came from, leave it out/,
+      /Quote only an entry's own words, exactly, with its date and who wrote it/, /Averages, percentages and their words come only from get_day_scores, get_medicine_history and check_comparisons\. Never add, average or round them yourself/,
+      /Give the dates each average covers, and how many entries or days are behind it/, /Show the counts, what they are out of, and the dates they cover/,
+      /check each number against the answer it came from/,
+      // As the pictures to copy show it
+      /Mar 1 to Apr 30: 2\.2, hard day, 52 scored days/, /<th>Mar, Apr<br>of 41 entries<\/th><th>since May 1<br>of 44 entries<\/th>/);
+    expectEach([
+      ['doctor', /Say what each side is out of, with dates/, /check that every “before” or “since” average and every group of mention counts has its actual dates directly beside it/],
+      ['specialist', /giving the dates and total entries read/, /its dates and the count behind it/], ['school', /“How to read this” note: dates, number of entries and who wrote them/, /Keep what the family said separate from what comes from the journal/],
+      ['caregiver', /Never invent a quotation or put a possible inner thought in quotes/],
+      ['therapist', /Give denominators and the dates of both sides beside each count/], ['sleep', /In the table give both denominators, the dates/, /Label the calendar nights separately from the filed date range and number of entries behind the comparison/],
+      ['behavior', /Give counts, denominators and dates/], ['medicine', /Give the dates and denominators for the actual count/]
+    ]);
+  });
+
+  it('AC-REPORT-06: a report is built on causes, responses and counts, and says how long only when an entry does', function () {
+    expectInEveryGuide(/Look for a cause in the entry's own words/, /How long something lasted appears only when an entry says so/,
+      /Allergies, phone numbers and "none known" appear only when the parent gives them/, /Never fill the gap with a guess/,
+      /The child's age, the reader's name and the visit date appear only when the parent has given them\. Never work out an age/);
+    expectEach([
+      ['therapist', /List each occurrence with its day, what happened just before, what the family did, and what the entry actually says happened next/,
+        /If nobody wrote down how long an upset took, offer to start recording it; never estimate it/, /Mark missing outcomes as unrecorded/],
+      ['behavior', /List occurrences and what came right before each one, along with the family's response and the documented ending/, /check whether the entry actually reports that it worked and whether it was done before or after the behavior/],
+      ['medicine', /Say when an entry reports something; say it began then only if the entry actually does/],
+      ['school', /say what happened right before and what the parent or therapist reported/], ['specialist', /Include diagnosis, allergies and history outside the journal only from the family, labeled so/],
+      ['caregiver', /Look for what the written entries say the child was signaling and for what helped in like situations/, /Put no phone number on the page unless the parent gave it, even an emergency number\. Do not guess contact information, allergies, or medication instructions/,
+        /Use a specific timer, warning or interval only if the family gave that instruction or the journal supports it for the same activity/]
+    ]);
+  });
+
+  it('AC-REPORT-12: every report gives its counts, what made no clear difference, and the limits of a pattern', function () {
+    expectInEveryGuide(/Show the counts, what they are out of, and the dates they cover/, /Include what made no clear difference/, /A pattern isn't proof, and the page says so in plain words/,
+      /Never say that a medicine or anything else caused a change/, /Name anything else that changed over the same dates as another possible reason/);
+    const [settled, other, everything] = pageOnes();
+    expect(settled).to.match(/other things changed too, so nobody can say how much is the medicine/).and.match(/Include at least one with no clear change, when there is one/).and.match(/both counts with their percentages/);
+    expect(other).to.match(/The last sentence says that other things changed too, so a pattern here isn't proof of what caused it/).and.match(/one line on what else changed, with dates/);
+    expect(everything).to.match(/and that other things changed too/).and.match(/the counts such as "9 to 3", and what they are out of/).and.match(/what had no clear change, each with its counts/).and.match(/one line on what else changed, with dates/);
+    expectEach([
+      ['doctor', /What this report never says - That a dose should go up or down, or that a medicine works/, /Still say that a pattern isn't proof of a cause, and name what else changed, such as a new school or aide, with dates/],
+      ['specialist', /with what the records support and its limits/, /what “similar” or “little to go on” means/],
+      ['school', /give what showed no clear difference/, /other recorded changes that could explain the patterns, and that a pattern is not proof/, /without claiming it proves the cause/, /A single dated example is an observation, so do not present it as proof that a support helps/, /Name other documented changes within the comparison dates that could account for a shown pattern/],
+      ['therapist', /Include the checked conditions with no clear difference there/, /Say a pattern isn't proof/, /Name relevant medicine and other changes with dates as other possible reasons/],
+      ['sleep', /including a row for no clear difference when there is one/, /Name what else changed/, /one table row with the counts/],
+      ['behavior', /include no clear differences/, /Put the comparisons that show no clear difference under that heading rather than leaving them out/, /Check the journal and medicine history for other changes across both periods, .*?name relevant ones as possible reasons/],
+      ['medicine', /Keep a row that showed no clear difference when the journal provides one/, /Include what didn't clearly change and every other medicine that started, stopped or changed dose/, /Name them as other possible reasons/, /Still name what else changed, .*?say that a pattern isn't proof/]
+    ]);
+    // A new caregiver gets the advice alone.
+    expectEach([['caregiver', /Keep comparisons, counts and reasons in the preparation; the caregiver's page gives only the advice/]]);
+  });
+
+  it('AC-REPORT-13: the page is letter paper, and is checked for anything cut off, overlapping or past the foot', function () {
+    expectInEveryGuide(/@page\{size:letter;margin:0\}/, /\.page\{width:816px;height:1056px;/, /Each <section class="page"> is one sheet of letter paper, 816 by 1056 pixels, and what is on it must fit above the foot/,
+      /@media print\{body\{background:#fff\}\.page\{margin:0;break-after:page\}\.page:last-child\{break-after:auto\}\}/, /-webkit-print-color-adjust:exact;print-color-adjust:exact/,
+      /Before you give it to the parent, check .*?that nothing is cut off, overlapping or past the bottom of its sheet/, /Check in print preview that each row ends above the foot/,
+      /Keep each label in a picture whole, on one side of what it names and inside the picture's edges, with clear space around it/);
+  });
+
+  it('AC-REPORT-14: the words a clear count allows are named, and a word about an average comes only from a tool', function () {
+    expectInEveryGuide(/Use a word such as better, harder, more often, less often, or "goes with" only when clear is true/, /A part can show beside it without a word/,
+      /with all the entries you read on each side as outOf/, /Averages, percentages and their words come only from get_day_scores, get_medicine_history and check_comparisons/,
+      /each word against check_comparisons or get_medicine_history/, /The weekly chart\. .*?Nothing in it is called better or worse/);
+    expectEach([['doctor', /Every other average, .*?is never called better or worse/, /Never say one person's average is better or worse/], ['specialist', /use check_comparisons for any word or percent comparing them/, /Leave extra before-and-after averages out unless the parent asks/],
+      ['therapist', /For average scores of days with and without it, pass those entries' filed dates to check_comparisons/, /Only the complete groups that went to check_comparisons get a direction word/],
+      ['sleep', /Any scores, if relevant, come from the tools/, /Never pool those groups for a pattern word/], ['behavior', /Use check_comparisons for each pair of counts/, /Leave splits by time out of a trigger picture unless you checked each split/],
+      ['school', /check each pair of counts before drawing a conclusion/],
+      ['medicine', /Never compare that average with anything/, /or make extra comparisons between arbitrary slices of these stretches/, /Send all pairs to check_comparisons/]]);
+    expect(texts.instructions).to.match(/averages, percentages, and words such as "better" or "less often" come only from get_day_scores, get_medicine_history and check_comparisons\. Never work them out yourself/);
+    expect(descriptionFor('check_comparisons')).to.match(/clear true: the report may say it happens more or less often, or is better or harder/)
+      .and.match(/clear false: only "no clear change", "no clear difference", "may" or "maybe"/).and.match(/the word to show: "better", "worse", "similar", or "little to go on" in gray with why as the reason/);
+  });
+
+  it('AC-PAGE-01: each page one of the doctor report has the question, the average day, what changed and what to ask', function () {
+    expectEach([['doctor', /Page one alone must be enough/,
+      /A question about a change of medicine or dose gets the history and detail sheets below\. Everything else gets one page, even if medicines changed\. Add a second only if the parent asks/,
+      /put the weekly detail on a later sheet only when the parent's question needs it/]]);
+    const [settled, other, everything] = pageOnes();
+    const chart = /The weekly chart, then one line on what else changed, with dates/;
+    expectInOrder('a medicine', settled, [/Title: the parent's question/, /what changed and when, what is better, what is harder/, /average day": the wide score scale, with a pointer for before and one for now/, /"What changed": one row for each thing you counted/,
+      /"What we'd like to ask": two or three questions for the doctor/]);
+    expectInOrder('something else', other, [/Title, two or three sentences, and the first picture: all about what they asked/, /The picture is the "What changed" rows/, chart, /"What we'd like to ask": two or three questions/]);
+    expectInOrder('everything', everything, [/Title: what it is/, /any change of medicine and its date, what is compared/, /"What stands out": three tiles with the clearest changes/, chart, /"Worth asking about": two or three questions/]);
+    // The chart is where the last two give the average day now and before.
+    expectInEveryGuide(/Name each side in a line above the plot with its dates, its average with that average's own words, and its scored days/);
+  });
+
+  it('AC-PAGE-02: page one has both comparisons, says why one is gray, and says when there are none', function () {
+    const [settled, other, everything] = pageOnes();
+    expect(settled).to.match(/No change over the dates: use the part 6 medicine table below\. Otherwise use Before and Now cards: .*?Give the average with its words, entries and both comparisons/);
+    expect(other).to.match(/"Medicines, now and before", as in part 6 of the one page below/);
+    expect(everything).to.match(/"Medicines, now and before": the table with the current stretch and the latest earlier one on medicine, skipping any gap to find it/);
+    expect(partOf('doctor', /Each row of the medicine table /, /What this report never says /)).to.match(/The two comparisons\. A dash is a dash\. A gray one also gives why/);
+    expectEach([['doctor', /The two medicine percentages are comparedWithPrior and comparedWithAll of each stretch, shown exactly as given, with why beside a gray one/,
+      /Keep the current and prior medicines and both published comparisons on page one/,
+      /comparisons is "not_ready": list the medicines and dates, and say the comparisons aren't ready yet\. "no_scores": say there are no scores to compare/,
+      /"Prior medicines are the last ones taken before that row, skipping any time without medicine\. All medicines is the average over every time on medicine\."/, /If no stretch on medicine has entries, do as for "not_ready"/],
+      ['medicine', /When no scores came before, say so and show "little to go on"/, /If that is null too, say there are no scores to compare/]]);
+    expectInEveryGuide(/A result that is "similar" or "little to go on" is gray, never green or red/, /A comparison: a word always follows the percent/);
+    expect(guideFor('doctor')).to.match(/<th>vs\. prior<br>meds<\/th><th>vs\. all<br>meds<\/th>/);
+    expect(descriptionFor('get_medicine_history')).to.match(/\{"shows":"dash"\} is a dash\. Otherwise show percent with its word\. "little to go on" is gray, with why as the reason\. Never use another word/);
+  });
+
+  it('AC-PAGE-04: four or more medicines open the history with a chart, and the rows then say only what changed', function () {
+    expect(partOf('doctor', /Page two, for a change of medicine or dose:/, /Each row of the medicine table /))
+      .to.match(/When medicinesTaken is four or more, open with the medicine chart\. The newest row then lists everything taken now, the others only what changed, and one line above the rows can give the fewest entries behind any average instead of a count in each/);
+    expect(partOf('specialist', /Page two — /, /Say which medicines VillageMetrics holds/))
+      .to.match(/For four or more medicines, open the history with one line for each, a taller bar for higher doses of that same medicine\. List everything currently taken on the newest row and only differences on earlier rows/);
+    expect(partOf('medicine', /For all medicines, /, /For either report/))
+      .to.match(/For four or more medicines, open the history with a timeline, one line per medicine and taller bars for higher doses of the same medicine\. List all medicines in the newest row/)
+      .and.match(/In every older row with four or more medicines across the history, list only medicines the tool marks as new, up, down, moved or stopped/).and.match(/A medicine with no change belongs in the chart, not the older row/);
+    // The chart to copy
+    expectInEveryGuide(/The medicine chart, for four or more medicines\. One line for each medicine, with time running left to right on one shared scale/, /a taller bar is a higher dose of that medicine/,
+      /height="16" fill="#1F6FC4"\/><text [^>]*>5 mg<\/text><rect [^>]*height="26" fill="#1F6FC4"\/><text [^>]*>10 mg<\/text>/);
+  });
+
+  it('AC-PAGE-05: the specialist gets why the family comes, one line of time and a year ago on page one, the history and what was tried on page two', function () {
+    const first = partOf('specialist', /Page one — /, /Page two — /);
+    const second = partOf('specialist', /Page two — /, /Say which medicines VillageMetrics holds/);
+    for (const rule of [/Give why the family is coming/, /a single timeline with a labeled bar for each medicine from start to end, dose changes and average-day scores over the same horizontal dates/,
+      /Show a year ago and now side by side/]) expect(first).to.match(rule);
+    for (const rule of [/^show the full medicine history, followed by what else the family has tried/, /Keep what else the family tried on page two, even if the history needs continuation sheets after it/,
+      /Put long mention tables in the conversation when they do not fit with the required parts/]) expect(second).to.match(rule);
+    expect(second).to.match(/Use exactly two letter sheets, including after a revision, plus only the sheets the medicine history needs to continue on\. Shorten the other parts to fit, but keep every required one/);
+    expectEach([['specialist', /The "A year ago and now" periods are last calendar month through today and the matching dates one year earlier/]]);
+  });
+
+  it('AC-PAGE-08: the therapist gets one behavior in two pages: before it, those days, what was done, how it ended, and sessions at home', function () {
+    expectEach([['therapist', /Pick one behavior from the parent's answer/, /Use exactly two letter sheets including after a revision/]]);
+    const first = partOf('therapist', / 1\. (?=Open with the behavior)/, / 2\. (?=Show what the family tried)/);
+    const second = partOf('therapist', / 2\. (?=Show what the family tried)/, /Before writing, make one list/);
+    for (const rule of [/grouped by what came right before each episode/, /show what came up on those days and on comparable days without the behavior, using actual counts/]) expect(first).to.match(rule);
+    for (const rule of [/^Show what the family tried and what happened, with one column or row per occurrence\. Give its early sign, response and documented ending/, /What carried over from sessions to home comes next/]) expect(second).to.match(rule);
+    expectEach([['therapist', /List each occurrence with its day, what happened just before/, /make one list of behavior days and one of comparable other days\. Compare the same conditions in both lists, then give each checked pair in “What was different on those days”/,
+      /Keep session gains at home distinct from anything seen only in a session/]]);
   });
 });
