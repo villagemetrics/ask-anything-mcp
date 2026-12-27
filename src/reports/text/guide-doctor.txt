@@ -108,3 +108,5 @@ In new text about the child use the child's name whenever the parent has not sup
 In the first stretch on record, mark each medicine the tool calls new as new on record, including when it is the earlier of the two rows. The start date of the row alone doesn't identify which medicines changed.
 
 Before showing the page, check that every “before” or “since” average and every group of mention counts has its actual dates directly beside it. Use date labels rather than leaving “Before” or “Since” on its own. If the history and the chart use different periods, say so without repeating unlabeled scores. Do not compare a partial month or a slice of one side in words, even when the full side has a clear result.
+
+Keep the current and prior medicines and both published comparisons on page one. If you have to make room, shorten supporting text and move optional detail first. Every headline or weekly score shows its meaning in words and position on the scale. With scored days from two or more people on both sides, include their averages and counts in a compact section rather than dropping it.
