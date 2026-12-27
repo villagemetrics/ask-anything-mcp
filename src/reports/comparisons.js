@@ -18,6 +18,8 @@ const FEWEST_SCORED_DAYS_FOR_A_SMALL_CHANGE = 60;
 const SIMILAR_PERCENT = 5;
 const SMALL_PERCENT = 10;
 const CHANCE = 0.2;
+// Far more than the last digits chanceOfGap can be off by, so that exactly 1 in 5 is never read as less.
+const CHANCE_ROUNDING = 1e-9;
 
 /** A score as a report prints it, to one decimal, or null when there is none. */
 export const asPrinted = score => (score === null ? null : Number(score.toFixed(1)));
@@ -102,7 +104,7 @@ export function compareCounts(first, second) {
   return {
     firstPercent: before === null ? null : wholePercent(before),
     secondPercent: after === null ? null : wholePercent(after),
-    clear: comparable && chanceOfGap(first, second) < CHANCE,
+    clear: comparable && chanceOfGap(first, second) < CHANCE - CHANCE_ROUNDING,
     direction: !comparable || before === after ? 'same' : after > before ? 'more' : 'less'
   };
 }

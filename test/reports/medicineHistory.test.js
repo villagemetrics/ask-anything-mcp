@@ -104,6 +104,14 @@ describe('Report medicine history', function () {
       }
     });
 
+    it('AC-PAGE-03: gives the day scores began partway through a stretch, though the comparisons are not ready', async function () {
+      const medications = [record('Zinc', morning(5), null, ago(101)), record('Zinc', morning(10), ago(100), ago(51)), record('Zinc', morning(5), ago(50))];
+      const began = async firstScoredDay => (await read({ medications, firstScoredDay, scoreOn: () => 3 })).stretches.map(({ scoresSince }) => scoresSince);
+      expect(await began(ago(70))).to.deep.equal([null, ago(70), null]);
+      expect(await began(ago(100))).to.deep.equal([null, null, null]);
+      expect(await began(ago(120))).to.deep.equal([null, null, ago(120)]);
+    });
+
     it('tells a child with no medicine begun from one with no scores, and keeps an unknown first day unknown', async function () {
       const none = { comparisons: 'no_medicines', through: null, takingNow: [], changedSinceAnalysis: false, allMedicinesAverage: null, medicinesTaken: 0, stretches: [] };
       const old = analysisOf([published([['Zinc', morning(5)]], ago(30), NOW)]);

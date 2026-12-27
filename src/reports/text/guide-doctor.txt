@@ -32,7 +32,7 @@ Which numbers
 - The two medicine percentages are comparedWithPrior and comparedWithAll of each stretch, shown exactly as given, with why beside a gray one.
 - Every other average, such as each side of the weekly chart or one person's, is given with its dates and words, and is never called better or worse.
 - Say when a medicine started from started. Add doseSince when it is different. If started is null, say the start date isn't on record.
-- changedSinceAnalysis is true: tell the parent, and say on the page, that the newest changes aren't in the comparisons yet. End the current stretch on through, and show its average and percentages only with that stretch's own medicines and dates. List what is new in takingNow apart from them, with its start date and no average or percentage.
+- changedSinceAnalysis is true: tell the parent, and say on the page, that the newest changes aren't in the comparisons yet. End the current stretch on through, and show its average and percentages only with that stretch's own medicines and dates. List what differs in takingNow apart from them, with no average or percentage: what is new, with its start date, a changed dose, with doseSince, and what has stopped. If a medicine only stopped, ask the parent for the day, and leave the day out if they don't know. If a change is on or before through, say that the stretch's numbers include days after it.
 - comparisons is "not_ready": list the medicines and dates, and say the comparisons aren't ready yet. "no_scores": say there are no scores to compare.
 - comparisons is "no_medicines": leave out the medicine parts. Give the average day now and before through check_comparisons. In their place write: "VillageMetrics has no record of [the child's name] taking a medicine. There may be some, so please ask us." List any the parent named as added by the family.
 
@@ -65,7 +65,7 @@ Page one, when the question is anything else
 3. "Going well", as in part 5 of the one page below.
 4. "Medicines, now and before", as in part 6 of the one page below.
 5. "What we'd like to ask": two or three questions.
-All of these fit on one sheet when each is short. Shorten them before you drop one: a title of one line, two or three lines under it, one line for each note and for "Going well", and two rows of medicines. In those rows, give each medicine one line, with its dose only: when an older one started goes in the line under the table.
+All of these fit on one sheet when each is short. Shorten them before you drop one: a title of one line, two or three lines under it, one line for each note and for "Going well", and two rows of medicines. In those rows, give each medicine one line, with its dose and what changed: new, up from, down from, changed from or stopped. When an older one started goes in the line under the table.
 
 One page, when the parent wants it to cover everything or gives no direction
 1. Title: what it is, such as "Sam since the May 3 visit", or "Sam, the last three months".

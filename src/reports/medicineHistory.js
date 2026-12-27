@@ -79,10 +79,14 @@ function describeMedicines(stretch, before) {
   };
 }
 
-const withoutNumbers = (stretch, before) => ({
+/** The child's first scored day when it falls partway through a stretch. An unknown first day is before any score. */
+const scoresBeganIn = ({ startDate, endDate }, firstScoredDay) =>
+  (firstScoredDay !== null && (startDate === null || firstScoredDay > startDate) && firstScoredDay <= endDate ? firstScoredDay : null);
+
+const withoutNumbers = (stretch, before, firstScoredDay) => ({
   startDate: stretch.startDate, endDate: stretch.endDate, current: stretch.current,
   days: stretch.startDate === null ? null : daysThrough(stretch.startDate, stretch.endDate),
-  scoresSince: null, scoredDays: null, entries: null, ...describeScore(null),
+  scoresSince: scoresBeganIn(stretch, firstScoredDay), scoredDays: null, entries: null, ...describeScore(null),
   ...describeMedicines(stretch, before), comparedWithPrior: null, comparedWithAll: null
 });
 
@@ -137,7 +141,7 @@ export async function readMedicineHistory(apiClient, childId, timeZone = null) {
     const all = withTimesOff(onMedicine, firstScoredDay, now);
     return {
       ...base, comparisons: firstScoredDay === null ? 'no_scores' : 'not_ready',
-      stretches: all.map((stretch, index) => withoutNumbers(stretch, all[index - 1])).reverse()
+      stretches: all.map((stretch, index) => withoutNumbers(stretch, all[index - 1], firstScoredDay)).reverse()
     };
   }
 
@@ -163,7 +167,7 @@ export async function readMedicineHistory(apiClient, childId, timeZone = null) {
     }
     return {
       startDate: startUnknown ? null : startDate, endDate, current, days: startUnknown ? null : daysThrough(startDate, endDate),
-      scoresSince: firstScoredDay > startDate && firstScoredDay <= endDate ? firstScoredDay : null,
+      scoresSince: scoresBeganIn(stretch, firstScoredDay),
       scoredDays: stretch.scoredDays, entries: stretch.entries, ...describeScore(stretch.average),
       ...describeMedicines(stretch, all[index - 1]),
       ...compareStretch(stretch, published, firstScoredDay)
