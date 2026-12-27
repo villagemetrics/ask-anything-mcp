@@ -1,14 +1,14 @@
 import { expect } from 'chai';
-import { checkNumbers } from '../../hosted/report-proof/review.js';
+import { checkNumbers, reviewReport } from '../../hosted/report-proof/review.js';
 
 const START = '2026-11-01';
 const END = '2026-11-30';
-const entry = number => ({ journalEntryId: `entry-${number}`, date: '2026-11-20' });
+const entry = number => ({ journalEntryId: `fixture-${number}`, date: '2026-11-20' });
 const page = { text: '', numbers: [{ id: 1, token: '2' }] };
 const printedCount = { ids: [1], source: 'count' };
 const demoCount = {
   ids: [1], subject: 'a hard night', known: '', startDate: START, endDate: END,
-  times: 2, outOf: 3, definite: ['entry-1'], possible: ['entry-2'], subgroup: []
+  times: 2, outOf: 3, definite: ['fixture-1'], possible: ['fixture-2'], subgroup: []
 };
 
 function readPage(offset, nextOffset, entries) {
@@ -37,8 +37,8 @@ describe('Report proof counts', function () {
 
   it('checks the full denominator, and accepts a smaller denominator only with its own entries', function () {
     expect(faults([first, last], [{ ...demoCount, outOf: 2 }])).to.have.length(1);
-    expect(faults([first, last], [{ ...demoCount, outOf: 2, subgroup: ['entry-1', 'entry-2'] }])).to.deep.equal([]);
-    expect(faults([first, last], [{ ...demoCount, outOf: 2, subgroup: ['entry-1', 'not-read'] }])[0])
+    expect(faults([first, last], [{ ...demoCount, outOf: 2, subgroup: ['fixture-1', 'fixture-2'] }])).to.deep.equal([]);
+    expect(faults([first, last], [{ ...demoCount, outOf: 2, subgroup: ['fixture-1', 'not-read'] }])[0])
       .to.include('outside its dates or subgroup');
   });
 });
@@ -56,5 +56,25 @@ describe('Report proof average comparisons', function () {
     expect(check('16% worse')).to.deep.equal([]);
     expect(check('+16% worse')).to.have.length(1);
     expect(check('0% little to go on')).to.have.length(1);
+  });
+});
+
+describe('Report review entry labels', function () {
+  it('shows the reviewer one short label for the same entry on overlapping pages', async function () {
+    const conversation = {
+      turns: [{ from: 'assistant', call: 1 }, { from: 'assistant', call: 2 }],
+      calls: [{ number: 1, ...first }, { number: 2, ...readPage(1, null, [entry(2), entry(3)]) }]
+    };
+    const models = {
+      async ask(role, { messages }) {
+        expect(role).to.equal('reviewer');
+        const transcript = messages[0].content.find(part => part.text?.startsWith('THE CONVERSATION')).text;
+        const answers = [...transcript.matchAll(/ANSWER [12]: ([^\n]+)/g)].map(match => JSON.parse(match[1]));
+        expect(answers[0].entries[1].journalEntryId).to.equal(answers[1].entries[0].journalEntryId);
+        return { content: [{ type: 'tool_use', input: { counts: [{ definite: ['entry-2'], possible: [], subgroup: [] }] } }] };
+      }
+    };
+    const found = await reviewReport({ models, criteria: '', modelImages: [], conversation, page: { images: [], markedText: '' } });
+    expect(found.counts[0].definite).to.deep.equal([entry(2).journalEntryId]);
   });
 });

@@ -31,29 +31,52 @@ const SUBMIT_REVIEW = {
   }
 };
 
-const said = ({ turns, calls }) => turns.map(turn => {
+function journalAliases(calls) {
+  const aliases = new Map();
+  for (const { name, answer, isError } of calls) {
+    if (name !== 'read_journal_entries' || isError) continue;
+    for (const { journalEntryId } of JSON.parse(answer).entries) {
+      if (!aliases.has(journalEntryId)) aliases.set(journalEntryId, `entry-${aliases.size + 1}`);
+    }
+  }
+  return aliases;
+}
+
+const said = ({ turns, calls }, aliases) => turns.map(turn => {
   if (!turn.call) {
     const files = (turn.attachments || []).map(({ file, text }) => `ATTACHED FILE ${file}:\n${text}`);
     return [`${turn.from === 'parent' ? 'PARENT' : 'ASSISTANT'}: ${turn.text}`, ...files].join('\n\n');
   }
-  const { number, name, input, answer } = calls[turn.call - 1];
+  const { number, name, input, answer, isError } = calls[turn.call - 1];
   if (name === 'create_web_page') return `CALL ${number} create_web_page: showed the page "${input.title}"`;
-  const shown = name === 'get_report_guide' ? '(how to make the report; not shown here)' : answer;
+  let shown = name === 'get_report_guide' ? '(how to make the report; not shown here)' : answer;
+  if (name === 'read_journal_entries' && !isError) {
+    const page = JSON.parse(answer);
+    for (const entry of page.entries) entry.journalEntryId = aliases.get(entry.journalEntryId);
+    shown = JSON.stringify(page);
+  }
   return `CALL ${number} ${name} ${JSON.stringify(input)}\nANSWER ${number}: ${shown}`;
 }).join('\n\n');
 
 export async function reviewReport({ models, prompt, criteria, modelImages, sample, conversation, page }) {
+  const aliases = journalAliases(conversation.calls);
+  const original = new Map([...aliases].map(([id, alias]) => [alias, id]));
   const content = [
     text(`THE CRITERIA\n\n${criteria}`),
     text('THE MODEL REPORT, about another child'), ...modelImages.map(({ image }) => picture(image)),
     ...(sample ? [text(`APP MOCKUP SAMPLE DEFINITION\n${sample}`)] : []),
-    text(`THE CONVERSATION\n\n${said(conversation)}`),
+    text(`THE CONVERSATION\n\n${said(conversation, aliases)}`),
     text('THE FINISHED REPORT, sheet by sheet'), ...page.images.map(picture),
     text(`THE FINISHED REPORT'S TEXT, with every number marked\n\n${page.markedText}`)
   ];
   const answer = await models.ask('reviewer', { system: prompt, tools: [SUBMIT_REVIEW], messages: [{ role: 'user', content }] });
   const handedIn = answer.content.find(({ type }) => type === 'tool_use');
   if (!handedIn) throw new Error('The reviewer did not hand in a review');
+  for (const count of handedIn.input.counts) {
+    for (const field of ['definite', 'possible', 'subgroup']) {
+      count[field] = count[field].map(alias => original.get(alias) || alias);
+    }
+  }
   return handedIn.input;
 }
 
