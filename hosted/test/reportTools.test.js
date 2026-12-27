@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
+import { loadReportTexts } from '../../src/reports/reportTexts.js';
 import { addDays, daysThrough, todayIn } from '../../src/reports/calendar.js';
 import { DEVICE_INSTRUCTION } from './deviceInstruction.js';
 import { startHostedStand } from './hostedStand.js';
@@ -111,6 +112,16 @@ describe('Hosted report tools', function () {
       // The app's copy, src/constants/report-questions.json in app-frontend, comes with the app's screens and is checked against the same hash.
       expect(createHash('sha256').update(readFileSync(reports('report-questions.json'))).digest('hex')).to.equal(QUESTIONS_SHA256);
       expect(Object.keys(JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')))).to.deep.equal(REPORTS);
+    });
+
+    it('AC-GUIDE-07: every guide is the same text with a child selected, and says nothing about that child', async function () {
+      const family = await parent();
+      const childId = family.children[0].childId;
+      for (const report of REPORTS) {
+        const guide = await stand.ask(family, 'get_report_guide', { report });
+        expect(guide, report).to.equal(loadReportTexts().guideFor(report));
+        expect(guide, report).to.not.match(/maya|thompson/i).and.to.not.include(childId);
+      }
     });
 
     it('AC-USE-01: tells the API which guide was asked for, and gives the guide whatever the API answers', async function () {

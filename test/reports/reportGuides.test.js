@@ -3,13 +3,41 @@
 import { expect } from 'chai';
 import { loadReportTexts } from '../../src/reports/reportTexts.js';
 
-const { guideFor } = loadReportTexts();
+const { guideFor, descriptionFor, reports: REPORTS } = loadReportTexts();
 /** The part of a guide that is this report's own, on one line. */
 const own = report => guideFor(report).split(/\n(?=THIS REPORT:|FOR A|ONE THING:)/)[1].split('\nTHE PAGE\n')[0].replace(/\s+/g, ' ');
 
 function expectEach(rules) {
   for (const [report, ...said] of rules) {
     for (const rule of said) expect(own(report), `${report}: ${rule}`).to.match(rule);
+  }
+}
+
+// What the guides only ever write with a capital. Sam is the made-up child; no other name belongs in a guide.
+const NOT_A_NAME = new Set(['Sam', 'Dr', 'Mom', 'Dad', 'Continue', 'Mar', 'March', 'Apr', 'April', 'June', 'Nov', 'Carry', 'Getting', 'Honor', 'Omit', 'Otherwise', 'Peek', 'Skip', 'Skipped', 'Worth']);
+
+/** Rules every report gets, looked for in each whole guide, since own() leaves the shared rules out. */
+function expectInEveryGuide(...rules) {
+  for (const report of REPORTS) {
+    const guide = guideFor(report).replace(/\s+/g, ' ');
+    for (const rule of rules) expect(guide, `${report}: ${rule}`).to.match(rule);
+  }
+}
+
+/** One part of a report's own guide, from the words that open it to the words that end it. */
+function partOf(report, start, end) {
+  const [, part] = own(report).split(start);
+  expect(part, `${report}: ${start}`).to.be.a('string');
+  return end ? part.split(end)[0] : part;
+}
+
+/** A report's main parts, each looked for after the one before it. */
+function expectInOrder(name, text, parts) {
+  let rest = text;
+  for (const part of parts) {
+    const at = rest.search(part);
+    expect(at, `${name}: ${part} is missing or out of order`).to.be.at.least(0);
+    rest = rest.slice(at + rest.match(part)[0].length);
   }
 }
 
@@ -93,10 +121,12 @@ describe('Report guides', function () {
 
   it('AC-PAGE-03 and AC-REPORT-13: a long doctor history keeps all rows and repeats headings across sheets', function () {
     expectEach([['doctor', /the medicine table with every stretch, newest first, times without medicine included/,
-      /Continue the full history on as many sheets as needed, repeating the table headings\. Put the weekly chart after the last history row/]]);
+      /Continue the full history on as many sheets as needed, repeating the table headings\. Put the weekly chart after the last history row/],
+      // Its pages don't count toward the limits of one sheet and two
+      ['medicine', /Extra history pages are allowed/], ['specialist', /Keep what else the family tried on page two, even if the history needs continuation sheets after it/]]);
     const page = guideFor('doctor').split('\nTHE PAGE\n')[1];
     expect(page).to.include('Use the tallest cell for each row, including all comparison text');
-    expect(page).to.include('break between rows and repeat the heading and column labels');
+    expect(page).to.include('break between rows and repeat the heading and column labels').and.to.include('Never drop history rows to fit');
   });
 
   it('AC-REPORT-12: a therapist report checks the medicine records for other possible reasons', function () {
@@ -125,10 +155,247 @@ describe('Report guides', function () {
   });
 
   it('AC-REPORT-14: every guide says a pattern word needs clear to be true, and whole sides', function () {
-    for (const report of ['doctor', 'specialist', 'school', 'therapist', 'caregiver', 'sleep', 'behavior', 'medicine']) {
+    for (const report of REPORTS) {
       expect(guideFor(report)).to.match(/only when clear is true\. Otherwise write "no clear change" or "no clear difference", or at most "may"/);
       expect(guideFor(report)).to.match(/Never use only part of a side/);
     }
+  });
+
+  it('AC-PAGE-12: a report with medicines says where each came from, that there may be others, and to ask the family', function () {
+    expectEach([
+      ['doctor', /Every doctor report says it, right under the medicines: "These medicines come from VillageMetrics\. There may be others, so please ask us\."/,
+        /If the family added any, list them and say "\[name\], added by the family"/,
+        // Nothing on record, and one left out at the parent's request.
+        /"VillageMetrics has no record of \[the child's name\] taking a medicine\. There may be some, so please ask us\." List any the parent named as added by the family/,
+        /A medicine the parent wants left out .*?- Keep the line about medicines below\. The line about medicines/,
+        /What this report never says .*?- That the medicine list is complete/],
+      ['specialist', /Say which medicines VillageMetrics holds, which the family added, and to ask the family because there may be others/],
+      // "Either" is one medicine or all of them.
+      ['medicine', /For either report, make the medicine-source note explicit: 'VillageMetrics lists \[medicines\]\. The family adds \[medicines\]'/, /Finish the note with 'There may be others; please ask the family\.'/]
+    ]);
+  });
+
+  it('AC-PAGE-06: the school report sets home beside the IEP goals in three pages', function () {
+    const [goals, years, learning] = [
+      partOf('school', /With files, give exactly three letter-size pages in this order/, / 2\. /),
+      partOf('school', / 2\. (?=What changed across the IEPs)/, / 3\. /),
+      partOf('school', / 3\. (?=Title this page “What helps \[name\] learn”)/, /Without IEPs/)
+    ];
+    for (const [page, ...rules] of [
+      [goals, /School beside home for this year's goals/, /one row per goal: annual goal, dated school result from the current IEP or newer progress report, and home evidence from the journal/,
+        /Clearly mark agreement and “no journal evidence”/, /Wherever home appears ahead, ask school to assess the skill again, without claiming the skill is mastered/,
+        /An IEP goal runs for a year; the dates label observations and documents, never a shortened goal period/],
+      [years, /connect the same goal across years and label what actually moved/, /Explicitly say which goal and target recurred/, /Use only the IEPs provided/],
+      [learning, /Open with what happens with and without each support/, /what is hard on school days/, /“What we'd like in the plan” list of the family's requests/]
+    ]) for (const rule of rules) expect(page).to.match(rule);
+    expectEach([['school', /use a newer progress report the parent chooses to add/]]);
+  });
+
+  it('AC-PAGE-07: the school report shows no scores, asks about each medicine by name, and is page three alone without IEPs', function () {
+    expectEach([['school', /Do not show behavior scores anywhere, with or without IEPs/, /Name each medicine you would mention when asking what to leave out/,
+      /Without IEPs, make page three alone under the same title/, /without references to a missing document or empty school columns/]]);
+  });
+
+  it('AC-GUIDE-09: once a report is made, the parent is asked what to change, and what they add is marked as the family\'s', function () {
+    expectInEveryGuide(/Give the report, then ask what to change or add/, /Then change the report as they ask, and mark what they add as coming from the family/,
+      /Mark what the parent told you as coming from the family: "The family adds: \.\.\."/);
+  });
+
+  it('AC-GUIDE-10: with little or nothing in the journal, the parent is told first and offered what their own answers can make', function () {
+    expectInEveryGuide(/If the journal has little or nothing on what the parent chose, say so before making anything/, /Offer what you can still make from their own answers/, /Never fill the gap with a guess/);
+    expectEach([['medicine', /If no medicines are on record, say so first and offer what can be made from the parent's own information/]]);
+  });
+
+  it('AC-REPORT-10: the foot names the assistant and the child\'s journal, and says a parent checked it only once one has', function () {
+    expectInEveryGuide(/The foot names you, the assistant: "Made by \[your own name\] from \[the child's name\]'s VillageMetrics journal"/,
+      /Add ", checked by a parent" only after the parent tells you they have checked it/, /<div class="foot"><span>Made by ASSISTANT from CHILD's VillageMetrics journal<\/span>/);
+    for (const report of REPORTS) expect(guideFor(report).split('\nTHE PAGE\n')[1]).to.not.match(/checked by/i);
+  });
+
+  it('AC-REPORT-07: a diagnosis comes only from the parent', function () {
+    expectInEveryGuide(/A diagnosis comes only from the parent\. Never suggest one, and never work one out/);
+    expectEach([['specialist', /Include diagnosis, allergies and history outside the journal only from the family, labeled so/]]);
+  });
+
+  it('AC-PAGE-09: the caregiver gets one sheet of advice, without the counts, reasons, scores, diagnosis or medicines behind it', function () {
+    expectEach([['caregiver', /Make one sheet/, /what the child does, what the child may be telling you, and what to do/, /what to do when upset, and how to stay safe/,
+      /Read and count as in the shared rules/, /call check_comparisons with the full counts for that pattern\. Use the pattern only when clear is true\. Omit every candidate marked clear: false/,
+      /the caregiver's page gives only the advice/, /without scores, diagnosis, medicine history, or reasons for the patterns/]]);
+    expect(guideFor('caregiver')).to.match(/For the caregiver page, perform the same checks privately and give the caregiver only advice/);
+  });
+
+  it('AC-PAGE-10: the caregiver\'s page names a risk only after a yes, and sends them to the family about allergies, medicine and who to call', function () {
+    expectEach([['caregiver', /Ask for permission before including hitting, running off or any comparable risk\. If the parent doesn't say yes, leave that behavior out/,
+      /Always tell the caregiver to check with the family about allergies, medicine and whom to contact/, /Offer a write-in line for those details in chat and put it on the page only if the parent wants it/]]);
+  });
+
+  it('AC-REPORT-09: whatever the parent asks is left out, only the parent hears of the gap, and no claim it makes untrue stays', function () {
+    expectInEveryGuide(/The parent decides\. Leave out whatever they ask, even a part this guide calls for/,
+      /Before you finish, compare what was left out with every sentence on the page\. If the gap could give the reader the wrong idea, tell the parent/,
+      /If a sentence is no longer true without it, reword it or drop it/, /Tell only the parent\. The page never hints that something is missing/);
+    expectEach([['school', /Honor the answer/, /If a medicine change could affect a comparison, warn the parent in chat before showing the page when they ask to leave it out\. Remove any claim the gap makes misleading/],
+      // A gap nobody asked for
+      ['specialist', /Check whether leaving examples out would give the specialist a wrong idea and tell the parent if it would/]]);
+  });
+
+  it('AC-GUIDE-07: a guide\'s examples are made up, and it names no family, contact or record', function () {
+    expectInEveryGuide(/Every example in it is made up: never copy an example's names, numbers or words into a report/);
+    const lowercase = new Set(REPORTS.flatMap(report => guideFor(report).match(/\b[a-z]+\b/g)));
+    for (const report of REPORTS) {
+      // The page to copy too, all but its colors and its drawings
+      const words = guideFor(report).replace(/<(style|svg)\b[^]*?<\/\1>/g, ' ');
+      expect(words, report).to.not.match(/[\w.+-]+@[\w-]+\.\w+/).and.to.not.match(/\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}/).and.to.not.match(/[0-9a-f]{8}-[0-9a-f]{4}-|\b\d{9,}\b/i);
+      // A word the guides only ever write with a capital is a name, or one of these.
+      const names = [...words.replace(/<[^>]+>/g, ' ').matchAll(/\b[A-Z][a-z]+\b/g)].map(([name]) => name);
+      expect([...new Set(names)].filter(name => !NOT_A_NAME.has(name) && !lowercase.has(name.toLowerCase())), report).to.deep.equal([]);
+    }
+  });
+
+  it('AC-GUIDE-05: every guide has something to make when the parent gives no direction', function () {
+    expectEach([
+      ['doctor', /or gives no direction 1\. Title: what it is, such as "Sam since the May 3 visit", or "Sam, the last three months"/],
+      ['specialist', /Without a choice, make a whole history and cover the last four months for what else has been tried/],
+      ['school', /Read the last four months of the journal by default/, /If they give no direction, cover what helps learning, what is hard now and the goals the records can fill/],
+      ['therapist', /If they give no direction, use the behavior the entries describe most clearly in the last four months and tell them what you chose/],
+      ['caregiver', /Without direction, make a general handoff using the last four months/],
+      ['sleep', /With no answer, cover both\. Use the last two months if they give no dates/],
+      ['behavior', /If they give no direction at all, use the behavior the most entries mention, and tell them so with its count\. With no dates use the last two months/],
+      ['medicine', /If they give no direction at all, show the full history/]
+    ]);
+  });
+
+  it('AC-GUIDE-05: a doctor report covers the time since the last visit, and compares what that time calls for', function () {
+    const dates = partOf('doctor', /Which dates /, /What to call /);
+    for (const rule of [
+      /The report covers the time since the last visit\. With no visit date, it covers the last three months, and the page never says "since the last visit"/,
+      /A medicine or dose changed in it: the time since the newest change, against the full two months before that change/,
+      /Nothing changed in it: all of that time, against the same length of time just before it/,
+      /Only the parent's question can change these dates/, /Write real dates on the page/
+    ]) expect(dates).to.match(rule);
+    expectEach([['doctor',
+      // The average day now and before, and any word about it, come from the two stretches.
+      /the current stretch is "now", and the newest earlier stretch on any medicine is "before"\. Use their average, entries and dates in the headline, the picture and the title.*?Never use the two months for this/,
+      /"Before" is then the two months before it, compared through check_comparisons/,
+      /Every other average, .*?is given with its dates and words, and is never called better or worse/]]);
+  });
+
+  it('AC-GUIDE-03: the parent\'s answer decides what each other report is about and what it asks at the end', function () {
+    const [aboutMedicine, aboutElse] = [
+      partOf('doctor', /Page one, when the question is a change of medicine or dose /, /Page one, when the question is anything else /),
+      partOf('doctor', /Page one, when the question is anything else /, /One page, when the parent wants it to cover everything/)
+    ];
+    expect(aboutMedicine).to.match(/1\. Title: the parent's question/).and.match(/average day": the wide score scale, with a pointer for before and one for now/)
+      .and.match(/one row for each thing you counted, four to six rows, what the parent asked about first/);
+    // What they want settled comes before the medicines, on the page as in the closing.
+    expect(aboutElse).to.match(/^1\. Title, two or three sentences, and the first picture: all about what they asked/).and.match(/4\. "Medicines, now and before"/)
+      .and.match(/Make the first question in “What to ask” about the parent's main concern, even when the medicine table is required/);
+    expectEach([
+      ['specialist', /Give why the family is coming/, /Close page one with a question that addresses why the family is coming/, /what they hope the specialist can help with/],
+      ['school', /choices about what the family most wants in the plan/, /“What we'd like in the plan” list of the family's requests/],
+      ['therapist', /Pick one behavior from the parent's answer/, /Open with the behavior question or supported finding\. The first picture is .*?grouped by what came right before each episode/, /then what the family wants to ask/],
+      ['caregiver', /pick what matters most/, /Use the parent’s schedule/, /what a good visit looks like at the time they will be together/],
+      ['behavior', /have them pick the one the report is about/, /Open with a main question or finding and one picture showing the common situations that came right before the behavior/,
+        /Check the parent's guess/, /End with one concrete next step about what to try or record/],
+      ['medicine', /The parent picks one medicine, or has the report cover them all/, /The question or title and picture compare the two stretches/,
+        /End with what to track or ask the prescriber next/, /For all medicines, give the full history instead\..*?End with something the family can ask or track next/]
+    ]);
+  });
+
+  it('AC-REPORT-08: a pattern is checked in the entries\' own words, over dates the parent is told of', function () {
+    expectInEveryGuide(/Add the totals up\. 2\. If they come to more than 300 entries, count mentions over only the last two months of each side, or of the one period when nothing is compared/,
+      /Averages still cover all the dates/, /Stop and tell the parent before you make the page.*?unless you'd like me to count all of them/, /wait for the answer/,
+      /Read every page of those dates/, /Read the words, not the hashtags/, /Neither does one where only a hashtag names it/,
+      /Show the counts, what they are out of, and the dates they cover/, /Look for a cause in the entry's own words/, /Compare like with like, such as school nights with school nights/);
+    // Two months is the least a side is cut to, and the parent's own answer can lift it.
+    expectEach([['behavior', /When their totals together are over 300, tell the parent the choice and wait/, /If they ask for all of them, read all pages of the original periods/, /Keep full score periods regardless/],
+      ['sleep', /Keep school nights and weekends or holidays in separate groups before you count/]]);
+  });
+
+  it('AC-PAGE-11: a report on one thing is one page of what the parent asked, then what to do next', function () {
+    expectEach([
+      ['sleep', /Use one letter sheet/, /one calendar with a legend/, /hard in soft red, easy in green/, /compare what happened in the days before hard and easy nights/, /End with what to write down or try next/],
+      ['behavior', /Use exactly one letter sheet/, /situations that came right before the behavior/, /Then show what helps, including what the family actually did and how the child responded/, /End with one concrete next step/]
+    ]);
+    const one = partOf('medicine', /For one medicine, /, /For all medicines, /);
+    for (const rule of [
+      /use the stretch that began when it last started or changed dose, and the last stretch on any medicine before it, skipping stretches on none/,
+      /show a row for each stretch: .*?score with scale and word, entry count, percent and word against prior and against all medicines/,
+      /If no medicine came before, use the two months before it started and check_comparisons\. Say "no medicine on record before it"/,
+      /Copy each comparison as given, including the dash for an unavailable comparison and the reason for gray/,
+      /When changedSinceAnalysis is true, tell the parent, and say on the page, that the newest changes aren't in the published comparisons yet/,
+      /Wherever a comparison is null, write “not in the comparisons yet”/,
+      /Fit the report on one letter sheet/, /Then show what the journal mentions more or less/,
+      /the actual count, which are the shorter dates if the parent chose the two-month rule/,
+      /every other medicine that started, stopped or changed dose from the first day of the prior stretch through today, with dates/,
+      /read the journal over the full dates from the prior stretch through today for dated changes/, /End with what to track or ask the prescriber next/
+    ]) expect(one).to.match(rule);
+    expect(partOf('medicine', /For all medicines, /, /For either report/)).to.match(/give the full history instead/).and.match(/End with something the family can ask or track next/);
+  });
+
+  it('AC-PAGE-03: every history gives each stretch\'s start, length, changes, average, entries and both comparisons', function () {
+    const rows = {
+      doctor: partOf('doctor', /Each row of the medicine table /, /What this report never says /),
+      specialist: partOf('specialist', /Page two — /, /Say which medicines VillageMetrics holds/),
+      medicine: partOf('medicine', /For all medicines, /, /For either report/)
+    };
+    const said = {
+      doctor: [/The date the stretch started, written like "Nov 1, 2025", and how long it lasted/, /When scoresSince isn't null, add "scores since" and that date/,
+        /Each medicine with its dose, and new, stopped, up from, down from or changed from\. A time with none says "No medicine"/, /A few words on what the family saw, in every history and on one page too/, /Say "At first, \.\.\." or "In the first month, \.\.\."/,
+        /The average with its words and a small scale, and the number of entries/, /The two comparisons\. A dash is a dash\. A gray one also gives why/],
+      specialist: [/Use one row per stretch, including times on no medicines/, /Give what changed .*? and the doses, what the family wrote, the start date \(such as Nov 1, 2026\), length, the date scores began if later/,
+        /the tool's average and entry count and the exact two comparisons, words and gray reasons/],
+      medicine: [/one per stretch including time without medicine/, /Give start date \(such as Nov 1, 2026\), length, when scores began if later, what changed and the doses, what the family saw/,
+        /the tool's average with its entries and both comparisons with percentages, exact words and gray reasons/, /label the note “in the first month”/]
+    };
+    for (const [report, rules] of Object.entries(said)) for (const rule of rules) expect(rows[report], `${report}: ${rule}`).to.match(rule);
+    expectEach([
+      ['specialist', /say “in the first month”/],
+      ['doctor', /Every report of one page that has the medicine table says it, right under the table: "Tried before: Medicine C 10 mg \(Nov 2, 2025 to Apr 30, 2026\)\."/, /Name every medicine in get_medicine_history that no row of the table shows being taken, one that a row only shows as stopped included, each with its last dose and the dates it was taken, and no score/,
+        /comparisons is "not_ready": list the medicines and dates, and say the comparisons aren't ready yet\. "no_scores": say there are no scores to compare/,
+        /Give what the family saw in each/]
+    ]);
+    // Every report reads its medicines here, so this is where each is told why there are no numbers yet.
+    expect(descriptionFor('get_medicine_history')).to.match(/"no_scores", no day has a score yet; "not_ready", the comparisons haven't been worked out yet\. When it isn't "ready", the numbers are null\. Say so and never fill them in\./)
+      .and.match(/When nextOffset is not null, ask again with offset set to it/);
+    expectInEveryGuide(/<td><b>Nov 3, 2025<\/b><br>179 days<\/td>/);
+  });
+
+  it('AC-REPORT-11: each guide has its model\'s main parts, in order, and leaves out what can\'t be filled', function () {
+    // The parts are those of the PRD's page criteria and mockups/model-reports.html. A behavior and a medicine have no model there.
+    const settled = partOf('doctor', /Page one, when the question is a change of medicine or dose /, /Page one, when the question is anything else /);
+    const other = partOf('doctor', /Page one, when the question is anything else /, /One page, when the parent wants it to cover everything/);
+    const everything = partOf('doctor', /One page, when the parent wants it to cover everything or gives no direction /, /More pages /);
+    const history = partOf('doctor', /Page two, for a change of medicine or dose:/, /Each row of the medicine table /);
+    for (const [name, text, parts] of [
+      ['doctor, a medicine', settled, [/Title/, /average day"/, /Before and Now cards/, /The line about medicines/, /"What changed"/, /"What we'd like to ask"/]],
+      ['doctor, something else', other, [/Title/, /first picture/, /The weekly chart, then one line on what else changed, with dates/, /"Going well"/, /"Medicines, now and before"/, /"What we'd like to ask"/]],
+      ['doctor, everything', everything, [/Title/, /"What stands out": three tiles with the clearest changes/, /The weekly chart, then one line on what else changed, with dates/, /"Going well": two short lines with counts and their dates/, /"Medicines, now and before"/, /"Worth asking about"/]],
+      ['doctor, page two', history, [/medicines so far, and what the days were like"/, /When medicinesTaken is four or more, open with the medicine chart/, /weekly chart/, /give "Who sees what", "Possible side effects", "What else changed" and "How to read this", in that order/,
+        /"Who sees what": when at least two people in byPerson have scores on both sides, a column for each with their average before and since, its words and small scale, their scored days, and one short dated quote/,
+        /"Possible side effects": what the entries mention since the change, how often, and when/, /"What else changed": when, what, and why it could matter here/,
+        /"How to read this": how many entries and days the mentions, the people and the chart come from, with their dates/]],
+      ['specialist', own('specialist'), [/Page one — “The child's story so far”/, /why the family is coming/, /About the child block/, /a single timeline with a labeled bar for each medicine from start to end, dose changes and average-day scores over the same horizontal dates/, /a year ago and now side by side/,
+        /Close page one with a question/, /Page two — show the full medicine history/, /what else the family has tried/, /“How to read this”/]],
+      ['school', own('school'), [/School beside home for this year's goals/, /short dated evidence cards for the home observations that matter/, /What changed across the IEPs/, /possible next steps for goals/, /questions the family can bring/, /“What helps \[name\] learn”/, /what is hard on school days/,
+        /“What we'd like in the plan”/, /“For the parent input section”/, /“How to read this”/]],
+      ['therapist', own('therapist'), [/The first picture is a timeline/, /days the child asked for a break/, /comparable days without the behavior/, /“What \[name\] works for”/, /what the family wants to ask/,
+        /what the family tried and what happened, with one column or row per occurrence/, /early sign, response and documented ending/, /What carried over from sessions to home/, /what to try or track together/, /“What was different on those days”/]],
+      ['caregiver', own('caregiver'), [/“Getting to know \[name\]”/, /what the child does, what the child may be telling you, and what to do/, /what a good visit looks like/, /favorite activities, what the child does alone, what they may need help with/, /what to do when upset/, /how to stay safe/,
+        /Close with what to tell the family afterward/]],
+      ['sleep', own('sleep'), [/a short question or finding as the title/, /one calendar with a legend/, /a compact table of comparisons/, /one short line for limits/, /one for what to track or ask/]],
+      ['behavior', own('behavior'), [/Open with a main question or finding/, /situations that came right before the behavior/, /what helps/, /no clear difference/, /End with one concrete next step/]],
+      ['medicine', own('medicine'), [/show a row for each stretch/, /what the journal mentions more or less/, /every other medicine that started, stopped or changed dose/, /End with what to track or ask/]]
+    ]) expectInOrder(name, text, parts);
+    expectInEveryGuide(/If you can't point to where it came from, leave it out/);
+    expectEach([['therapist', /block when the entries show rewards or motivators/], ['behavior', /Include a short “What was seen first” line with counts when the records give early signs/],
+      // Which of the doctor's models it starts from
+      ['doctor', /A question about a change of medicine or dose gets the history and detail sheets below\. Everything else gets one page, even if medicines changed\. Add a second only if the parent asks/],
+      ['doctor', /Leave out parts the records cannot fill/], ['specialist', /If the journal can't fill a part, .*?leave that part off/], ['caregiver', /when the journal or parent can fill them/],
+      // A child on many medicines
+      ['specialist', /For four or more medicines, open the history with one line for each, a taller bar for higher doses of that same medicine/],
+      ['medicine', /For four or more medicines, open the history with a timeline, one line per medicine and taller bars for higher doses of the same medicine/],
+      // The rest of the sleep model: what to ask the doctor
+      ['sleep', /When the records give a reason to raise it with a clinician, include a question the family can ask about that same trouble/]]);
   });
 
   it('AC-PAGE-13: with a medicine left out, nothing before and after a change of medicine is compared, counts included', function () {
@@ -136,11 +403,12 @@ describe('Report guides', function () {
       expectEach([[report, /any (other )?comparison of the time before and after a change of any medicine, counts included/, /by calendar month, from byMonth/, /needs to know every medicine/]]);
     }
     expectEach([
-      ['doctor', /every comparison between medicines will go with it/, /List the other medicines taken now, and when each started/],
-      ['specialist', /the history and all medicine comparisons go too/, /Keep the other current medicines and their start dates/],
-      ['medicine', /removes the history and all between-medicine comparisons/, /Keep the other current medicines and when each started/]
+      ['doctor', /Before you leave one out, tell the parent plainly: anyone who prescribes needs to know every medicine/, /the medicine history and every comparison between medicines will go with it\. Then ask if they still want it left out\. If they do:/,
+        /List the other medicines taken now, and when each started/, /The title, the questions and the text must not point to a gap/, /Leave out the medicine history, the before and now cards, the two medicine percentages, the change line in the chart, and any comparison/, /with no better or worse/],
+      ['specialist', /Before omitting a medicine, tell the parent a prescriber needs to know every medicine and that the history and all medicine comparisons go too\. If they still want that, remove/, /nothing called better or worse/, /The page must not point to a gap/, /Keep the other current medicines and their start dates/],
+      ['medicine', /Before omitting any medicine, tell the parent the prescriber needs to know every medicine, and leaving it out also removes the history and all between-medicine comparisons\. If the parent proceeds, leave out/, /nothing called better or worse/, /The page must not point to a gap/, /Keep the other current medicines and when each started/]
     ]);
     expect(own('specialist')).to.match(/remove the history, the medicine timeline, “A year ago and now”/);
-    expect(own('medicine')).to.match(/leave out the stretches, .*what the journal mentions more or less/);
+    expect(own('medicine')).to.match(/leave out the stretches, the history and its timeline, the average day now, what the journal mentions more or less, and any other comparison/);
   });
 });
