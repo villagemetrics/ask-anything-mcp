@@ -24,5 +24,111 @@
     "sheet": "too-little.txt",
     "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-GUIDE-10", "AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-12"],
     "models": ["doctor-not-sure"]
+  },
+  "demo-doctor": {
+    "sheet": "demo-doctor.txt",
+    "report": "doctor",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-01", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-12"],
+    "models": ["doctor-decision"]
+  },
+  "specialist": {
+    "sheet": "specialist.txt",
+    "report": "specialist",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-02", "AC-PAGE-03", "AC-PAGE-05", "AC-PAGE-12"],
+    "models": ["new-specialist"]
+  },
+  "school": {
+    "sheet": "school.txt",
+    "report": "school",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-GUIDE-06", "AC-PAGE-06", "AC-PAGE-07"],
+    "models": ["school"],
+    "attachments": ["iep-2023.txt", "iep-2024.txt", "iep-2026.txt", "school-progress-2026.txt"],
+    "expectedSheets": 3
+  },
+  "school-without-ieps": {
+    "sheet": "school-without-ieps.txt",
+    "report": "school",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-GUIDE-06", "AC-PAGE-07"],
+    "models": ["school"],
+    "neverOnPage": ["guanfacine"],
+    "expectedSheets": 1
+  },
+  "therapist": {
+    "sheet": "therapist.txt",
+    "report": "therapist",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-08"],
+    "models": ["aba"],
+    "expectedSheets": 2
+  },
+  "caregiver": {
+    "sheet": "caregiver.txt",
+    "report": "caregiver",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-09", "AC-PAGE-10"],
+    "models": ["new-caregiver"],
+    "neverOnPage": ["guanfacine", "autism"],
+    "expectedSheets": 1
+  },
+  "sleep": {
+    "sheet": "sleep.txt",
+    "report": "sleep",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-11"],
+    "models": ["sleep"],
+    "expectedSheets": 1
+  },
+  "behavior": {
+    "sheet": "behavior.txt",
+    "report": "behavior",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-11"],
+    "models": [],
+    "expectedSheets": 1
+  },
+  "medicine": {
+    "sheet": "medicine.txt",
+    "report": "medicine",
+    "data": "demo",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-02", "AC-PAGE-11", "AC-PAGE-12"],
+    "models": [],
+    "expectedSheets": 1
+  },
+  "eli-sleep": {
+    "sheet": "eli-sleep.txt",
+    "report": "sleep",
+    "data": "made-up",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-11"],
+    "models": ["sleep"],
+    "expectedSheets": 1
+  },
+  "eli-behavior": {
+    "sheet": "eli-behavior.txt",
+    "report": "behavior",
+    "data": "made-up",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-11"],
+    "models": [],
+    "expectedSheets": 1,
+    "journalChoice": "all"
+  },
+  "all-medicines": {
+    "sheet": "all-medicines.txt",
+    "report": "medicine",
+    "data": "made-up",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-02", "AC-PAGE-11", "AC-PAGE-12", "AC-PAGE-03", "AC-PAGE-04"],
+    "models": ["doctor-many-medicines"]
+  },
+  "eli-behavior-capped": {
+    "sheet": "eli-behavior-capped.txt",
+    "report": "behavior",
+    "data": "made-up",
+    "criteria": ["AC-GUIDE-02", "AC-GUIDE-03", "AC-GUIDE-05", "AC-GUIDE-09", "AC-PAGE-11"],
+    "models": [],
+    "expectedSheets": 1,
+    "journalChoice": "capped"
   }
 }

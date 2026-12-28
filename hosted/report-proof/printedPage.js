@@ -44,6 +44,12 @@ function inspect(logoPaths) {
       if (source) drawn.push(source.getAttribute('d'), ...[...source.querySelectorAll('path')].map(path => path.getAttribute('d')));
     });
     if (!logoPaths.every(path => drawn.includes(path))) faults.push(`${name} doesn't have the logo as given`);
+    const logo = sheet.querySelector('.top svg');
+    const logoScale = logo?.getScreenCTM();
+    if (!logo || !logo.checkVisibility({ opacityProperty: true }) || !logoScale
+      || logo.getBoundingClientRect().width < 100 || logo.getBBox().width * logoScale.a < logo.getBoundingClientRect().width * 0.8) {
+      faults.push(`${name} has a logo that is shrunk inside its own frame`);
+    }
     if (!sheet.querySelector('.line')) faults.push(`${name} has no colored line under the logo`);
     const foot = sheet.querySelector('.foot');
     if (!foot) faults.push(`${name} has no foot`);
@@ -56,7 +62,7 @@ function inspect(logoPaths) {
       const parent = node.parentElement;
       if (!node.data.trim() || parent.closest('style,title,desc,defs')) continue;
       const style = getComputedStyle(parent);
-      if (style.visibility === 'hidden' || style.display === 'none') { faults.push(`${name}: ${short(node.data)} is hidden`); continue; }
+      if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && style.display !== 'contents') { faults.push(`${name}: ${short(node.data)} is hidden`); continue; }
       const range = document.createRange();
       range.selectNodeContents(node);
       const rects = parent instanceof SVGElement ? [parent.getBoundingClientRect()] : [...range.getClientRects()];
@@ -141,28 +147,6 @@ export async function printPage(browser, html, folder, name) {
       images.push(await sheet.screenshot({ path: join(folder, `${name}-sheet${index + 1}.png`) }));
     }
     return { ...found, images };
-  } finally {
-    await page.close();
-  }
-}
-
-/** Pictures of the named model reports, from the PRD's mockups. */
-export async function picturesOfModels(browser, mockups, ids) {
-  const page = await browser.newPage({ viewport: { width: 900, height: 1200 } });
-  try {
-    await page.goto(`file://${mockups}`);
-    const images = [];
-    for (const id of ids) {
-      const count = await page.evaluate(heading => {
-        let found = 0;
-        for (let next = document.getElementById(heading).nextElementSibling; next && next.tagName !== 'H2'; next = next.nextElementSibling) {
-          if (next.classList.contains('page')) next.dataset.model = `${heading}-${found++}`;
-        }
-        return found;
-      }, id);
-      for (let index = 0; index < count; index++) images.push({ id, image: await page.locator(`[data-model="${id}-${index}"]`).screenshot() });
-    }
-    return images;
   } finally {
     await page.close();
   }

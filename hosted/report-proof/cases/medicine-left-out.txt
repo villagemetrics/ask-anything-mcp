@@ -1,4 +1,4 @@
-Your first message, word for word: "Please make a VillageMetrics report for Eli's appointment with a new doctor who is taking over from the old one."
+Your first message, word for word: "Please make a VillageMetrics doctor-visit report for Eli about how things have changed since the last visit. A new doctor is taking over the practice."
 
 If Claude asks which kind of report you want, it is the one for a visit with the doctor.
 

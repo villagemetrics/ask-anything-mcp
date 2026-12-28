@@ -18,6 +18,7 @@ describe('Report tools against the real API', function () {
   let live;
   let claude;
   let story;
+  let medications;      // the family's own medicine records, as the API gives them
   let published;        // the analysis's stretches, newest first, as the app's PDF report reads them
   const ask = async (name, args) => JSON.parse(await claude.call(name, args));
 
@@ -30,6 +31,7 @@ describe('Report tools against the real API', function () {
     // Signs an address in; the parent already has an account.
     const signedIn = await live.api.apiRequire('./test/helpers/authHelpers').createNonTermsAcceptedUser(live.api.server, PARENT.email);
     const { analysisMeta, analysisData } = live.ok(await live.as(signedIn, live.app().get(`/v1/children/${CHILD.childId}/analysis/last_365_days/users/village/medications`)));
+    ({ medications } = live.ok(await live.as(signedIn, live.app().get(`/v1/children/${CHILD.childId}/medications`))));
     published = [...analysisData.medicationEffectiveness.cocktails].sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
     story = tellStory(dayOf(analysisMeta.generatedOn));
   });
@@ -74,17 +76,42 @@ describe('Report tools against the real API', function () {
     });
   });
 
+  it('keeps the published numbers beside a medicine started since the analysis', async () => {
+    const day = await ask('get_medicine_history');
+    // Only the records' answer is stood in for: the child's own, and one more started today.
+    const added = { ...medications[0], medicationId: 'started-today', name: 'Zinc', startDate: day.through, endDate: null };
+    live.intercept = request => ((request.path || request.url).split('?')[0].endsWith('/medications') && !(request.path || request.url).includes('/analysis/')
+      ? { status: 200, body: { medications: [...medications, added], analysisIsCurrent: false } } : null);
+    const { stretches: [now, before, ...earlier], changedSinceAnalysis } = await ask('get_medicine_history');
+    expect(changedSinceAnalysis).to.equal(true);
+    expect(now).to.deep.include({ startDate: day.through, days: 1, entries: null, average: null, comparedWithPrior: null });
+    expect(now.medicines.find(({ name }) => name === 'Zinc')).to.include({ change: 'new' });
+    const { average, entries } = day.stretches[0];
+    expect(before).to.deep.include({ endDate: daysBefore(day.through, 1), average, entries });
+    // Every older stretch is as it was: the real records and the real analysis agree on each.
+    const byName = ({ medicines, ...rest }) => ({ ...rest, medicines: [...medicines].sort((a, b) => a.name.localeCompare(b.name)) });
+    expect(earlier.map(byName)).to.deep.equal(day.stretches.slice(1).map(byName));
+  });
+
   it('reads every entry of a period once across its pages', async () => {
-    const { startDate, endDate } = story.newest.before;
-    const read = [];
-    for (let offset = 0; offset !== null;) {
-      const page = await ask('read_journal_entries', { startDate, endDate, offset });
-      read.push(...page.entries);
-      expect(page.total).to.equal(story.count('hitting', story.newest.before).outOf);
-      offset = page.nextOffset;
-    }
+    const endDate = story.today;
+    const startDate = daysBefore(endDate, 364);
     const written = story.entries.filter(({ date }) => date >= startDate && date <= endDate);
-    expect(read.map(({ words }) => words).sort()).to.deep.equal(written.map(({ text }) => text).sort());
+    const byId = (first, second) => first[0].localeCompare(second[0]);
+    const read = [];
+    let pages = 0;
+    for (let request = { startDate, endDate }; request !== null;) {
+      const page = await ask('read_journal_entries', request);
+      expect(page).to.include({ total: written.length, startDate, endDate });
+      read.push(...page.entries);
+      expect(read.length).to.be.at.most(written.length);
+      if (page.nextPage) expect(page.nextOffset).to.equal(read.length).and.to.be.lessThan(written.length);
+      request = page.nextPage;
+      pages++;
+    }
+    expect(pages).to.be.greaterThan(1);
+    expect(read.map(({ journalEntryId, date, words }) => [journalEntryId, date, words]).sort(byId))
+      .to.deep.equal(written.map(({ id, date, text }) => [id, date, text]).sort(byId));
   });
 
   it('reads 400 days of scores and entries well inside the tools\' time limit', async () => {

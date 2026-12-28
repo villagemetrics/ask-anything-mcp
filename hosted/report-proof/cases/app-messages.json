@@ -1,0 +1,10 @@
+{
+  "doctor": "Use VillageMetrics to help me get ready for a visit with Maya’s doctor. Ask me what you need to know, then make a report I can share.",
+  "specialist": "Use VillageMetrics to help me get ready for Maya’s first visit with a new specialist. Ask me what you need to know, then make a report of Maya’s history I can share.",
+  "school": "Use VillageMetrics to help me get ready for a meeting with Maya’s school. Ask me what you need to know, then make a report I can share.",
+  "therapist": "Use VillageMetrics to help me get ready for a meeting with Maya’s ABA therapist. Ask me what you need to know, then make a report I can share.",
+  "sleep": "Use VillageMetrics to look into Maya’s sleep. Ask me what you need to know, then make a one-page report.",
+  "behavior": "Use VillageMetrics to look into one of Maya’s behaviors. Ask me what you need to know, then make a one-page report.",
+  "medicine": "Use VillageMetrics to look into Maya’s medicines. Ask me what you need to know, then make a report.",
+  "caregiver": "Use VillageMetrics to help me write a one-page guide to Maya for a new caregiver. Ask me what you need to know first."
+}

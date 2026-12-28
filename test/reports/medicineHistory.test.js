@@ -104,6 +104,14 @@ describe('Report medicine history', function () {
       }
     });
 
+    it('AC-PAGE-03: gives the day scores began partway through a stretch, though the comparisons are not ready', async function () {
+      const medications = [record('Zinc', morning(5), null, ago(101)), record('Zinc', morning(10), ago(100), ago(51)), record('Zinc', morning(5), ago(50))];
+      const began = async firstScoredDay => (await read({ medications, firstScoredDay, scoreOn: () => 3 })).stretches.map(({ scoresSince }) => scoresSince);
+      expect(await began(ago(70))).to.deep.equal([null, ago(70), null]);
+      expect(await began(ago(100))).to.deep.equal([null, null, null]);
+      expect(await began(ago(120))).to.deep.equal([null, null, ago(120)]);
+    });
+
     it('tells a child with no medicine begun from one with no scores, and keeps an unknown first day unknown', async function () {
       const none = { comparisons: 'no_medicines', through: null, takingNow: [], changedSinceAnalysis: false, allMedicinesAverage: null, medicinesTaken: 0, stretches: [] };
       const old = analysisOf([published([['Zinc', morning(5)]], ago(30), NOW)]);
@@ -134,10 +142,10 @@ describe('Report medicine history', function () {
       const answer = await read({ medications, analysis: analysisOf(twoStretches()), firstScoredDay: ago(160), scoreOn: () => 2.5 });
       expect(answer).to.deep.include({ comparisons: 'ready', through: NOW, changedSinceAnalysis: false, allMedicinesAverage: 2.4, medicinesTaken: 2 });
       expect(answer.stretches).to.deep.equal([
-        { startDate: ago(60), endDate: NOW, current: true, days: 61, scoresSince: null, scoredDays: 61, entries: 40, average: 2.9, meaning: 'good day', onScale: '60%',
+        { startDate: ago(60), endDate: NOW, current: true, days: 61, scoresSince: null, scoredDays: 61, entries: 40, numbersCover: null, average: 2.9, meaning: 'good day', onScale: '60%',
           medicines: [{ name: 'Melatonin', dose: '1 mg in the evening', change: null }, { name: 'Guanfacine', dose: '1 mg in the morning', change: 'new' }], stopped: [],
           comparedWithPrior: { percent: 23, word: 'better' }, comparedWithAll: { percent: 19, word: 'better' } },
-        { startDate: ago(160), endDate: ago(61), current: false, days: 100, scoresSince: null, scoredDays: 100, entries: 40, average: 2.4, meaning: 'between hard and good', onScale: '47.5%',
+        { startDate: ago(160), endDate: ago(61), current: false, days: 100, scoresSince: null, scoredDays: 100, entries: 40, numbersCover: null, average: 2.4, meaning: 'between hard and good', onScale: '47.5%',
           medicines: [{ name: 'Melatonin', dose: '1 mg in the evening', change: 'new' }], stopped: [],
           comparedWithPrior: { shows: 'dash' }, comparedWithAll: { percent: -4, word: 'similar' } }
       ]);
@@ -161,6 +169,22 @@ describe('Report medicine history', function () {
       // Scores on 30 of the 40 days since they began are enough, whatever came before.
       const enough = await read({ ...options, analysis: analysisOf(twoStretches({}, { ...long, dataCoveragePercentage: 30 / 1040 })) });
       expect(enough.stretches[0]).to.deep.include({ comparedWithPrior: { percent: 23, word: 'better' }, comparedWithAll: { percent: 19, word: 'better' } });
+    });
+
+    it('AC-PAGE-02: the longest stretch counts against all medicines once it is more than half their days, and not at half', async function () {
+      // Scored on 1 day in 10, so whether it counts decides the word. The other two hold 100 days between them.
+      const longestOf = days => read({
+        medications: [record('Zinc', morning(5), ago(99 + days), ago(100)), record('Zinc', morning(10), ago(99), ago(60)), record('Zinc', morning(15), ago(59))],
+        analysis: analysisOf([published([['Zinc', morning(5)]], ago(99 + days), ago(100), { dataCoveragePercentage: 0.1 }),
+          published([['Zinc', morning(10)]], ago(99), ago(60), { scoreChangePercentage: 0.1 }),
+          published([['Zinc', morning(15)]], ago(59), NOW, { scoreChangePercentage: 0.23, comparedToAveragePercentage: 0.19 })]),
+        firstScoredDay: ago(99 + days), scoreOn: () => 2.5
+      });
+      const [half, more] = await Promise.all([100, 110].map(longestOf));
+      expect(half.stretches[0].comparedWithAll).to.deep.equal({ percent: 19, word: 'better' });
+      expect(more.stretches[0].comparedWithAll).to.deep.equal({ percent: 19, word: 'little to go on', why: `the longest stretch, from ${ago(209)}: scores on 11 of 110 days` });
+      // The stretch before is looked at on its own.
+      expect(more.stretches[0].comparedWithPrior).to.deep.equal({ percent: 23, word: 'better' });
     });
 
     it('AC-PAGE-02: a stretch with no scores gives no average and no percent', async function () {
@@ -225,14 +249,106 @@ describe('Report medicine history', function () {
       expect(thin.comparedWithPrior).to.deep.equal({ percent: 23, word: 'little to go on', why: 'scores on 30 of 61 days' });
     });
 
-    it('stops where the analysis stopped once the records have changed since', async function () {
-      const asOf = ago(3);
-      const cocktails = twoStretches({ endDate: `${asOf}T00:00:00Z`, isCurrent: true, durationDays: 58 });
-      const changed = [...medications.slice(0, 1), record('Guanfacine', morning(1), ago(60), ago(2)), record('Guanfacine', morning(2), ago(1))];
-      const answer = await read({ medications: changed, analysis: analysisOf(cocktails, asOf), analysisIsCurrent: false, firstScoredDay: ago(160), scoreOn: () => 2.5 });
-      expect(answer).to.include({ comparisons: 'ready', changedSinceAnalysis: true, through: asOf });
-      expect(answer.stretches[0]).to.include({ endDate: asOf, days: 58 });
-      expect(answer.takingNow[1]).to.deep.equal({ name: 'Guanfacine', dose: '2 mg in the morning', started: ago(60), doseSince: ago(1) });
+    describe('once the records have changed since', function () {
+      const asOf = ago(10);
+      const none = { scoredDays: null, entries: null, average: null, meaning: null, onScale: null, numbersCover: null, comparedWithPrior: null, comparedWithAll: null };
+      const melatonin = record('Melatonin', evening(1), ago(160));
+      const guanfacine = (amount, startDate, endDate) => record('Guanfacine', morning(amount), startDate, endDate);
+      /** Analysed on `asOf`: melatonin alone, then with guanfacine 1 mg from 60 days ago. */
+      const changed = async (records, more = {}) => {
+        const cocktails = twoStretches({ endDate: `${asOf}T00:00:00Z`, isCurrent: true, durationDays: 51 });
+        const answer = await read({ medications: records, analysis: analysisOf(cocktails, asOf), analysisIsCurrent: false, firstScoredDay: ago(160), scoreOn: () => 2.5, ...more });
+        expect(answer).to.include({ comparisons: 'ready', changedSinceAnalysis: true, through: NOW });
+        // What the newest stretch lists is always what is taken today.
+        expect(answer.stretches[0].medicines.map(({ name, dose }) => [name, dose])).to.deep.equal(answer.takingNow.map(({ name, dose }) => [name, dose]));
+        return answer.stretches;
+      };
+      const dates = stretches => stretches.map(({ startDate, endDate }) => [startDate, endDate]);
+      const better = { comparedWithPrior: { percent: 23, word: 'better' }, comparedWithAll: { percent: 19, word: 'better' } };
+
+      it('AC-PAGE-03, AC-PAGE-11: gives every stretch since, with its days and what changed, and no number', async function () {
+        // Two changes of this medicine, then another one started, each on its own day.
+        const stretches = await changed([melatonin, guanfacine(1, ago(60), ago(9)), guanfacine(2, ago(8), ago(5)), guanfacine(3, ago(4)), record('Zinc', morning(5), ago(2))]);
+        expect(dates(stretches)).to.deep.equal([[ago(2), NOW], [ago(4), ago(3)], [ago(8), ago(5)], [ago(60), ago(9)], [ago(160), ago(61)]]);
+        expect(stretches.slice(0, 3).map(({ days, medicines }) => [days, medicines.map(({ change }) => change)])).to.deep.equal([
+          [3, [null, null, 'new']], [2, [null, 'up from 2 mg in the morning']], [4, [null, 'up from 1 mg in the morning']]
+        ]);
+        for (const stretch of stretches.slice(0, 3)) expect(stretch).to.deep.include(none);
+        expect(stretches.map(({ current }) => current)).to.deep.equal([true, false, false, false, false]);
+        // The stretch it was in keeps its published numbers, and says they stop a day short of its end.
+        expect(stretches[3]).to.deep.include({ days: 52, average: 2.9, entries: 40, scoredDays: 51, numbersCover: { startDate: ago(60), endDate: asOf }, ...better });
+        expect(stretches[4]).to.deep.include({ average: 2.4, entries: 40, numbersCover: null, comparedWithAll: { percent: -4, word: 'similar' } });
+      });
+
+      it('AC-PAGE-11: keeps a time without medicine out of the stretch before it, and marks a restart on the same dose as new', async function () {
+        const stretches = await changed([{ ...melatonin, endDate: ago(9) }, guanfacine(1, ago(60), ago(9)), { ...melatonin, startDate: ago(3) }, guanfacine(1, ago(3))]);
+        expect(dates(stretches)).to.deep.equal([[ago(3), NOW], [ago(8), ago(4)], [ago(60), ago(9)], [ago(160), ago(61)]]);
+        expect(stretches[0]).to.deep.include(none);
+        expect(stretches[0].medicines.map(({ change }) => change)).to.deep.equal(['new', 'new']);
+        expect(stretches[1]).to.deep.include({ medicines: [], stopped: ['Melatonin', 'Guanfacine'], average: 2.5, scoredDays: 5, entries: 7, numbersCover: null, comparedWithPrior: { shows: 'dash' } });
+        expect(stretches[2]).to.deep.include({ average: 2.9, ...better });
+      });
+
+      it('AC-PAGE-11: shows the day a medicine stopped', async function () {
+        const stretches = await changed([melatonin, guanfacine(1, ago(60), ago(6))]);
+        expect(dates(stretches)).to.deep.equal([[ago(5), NOW], [ago(60), ago(6)], [ago(160), ago(61)]]);
+        // Melatonin alone again, as in the oldest stretch, whose numbers stay where they were.
+        expect(stretches[0]).to.deep.include({ stopped: ['Guanfacine'], ...none });
+        expect(stretches[2]).to.include({ average: 2.4 });
+      });
+
+      it('AC-PAGE-11: dates a change recorded late by the day it happened, and says the published numbers run past it', async function () {
+        const stretches = await changed([melatonin, guanfacine(1, ago(60), ago(16)), guanfacine(2, ago(15))]);
+        expect(dates(stretches)).to.deep.equal([[ago(15), NOW], [ago(60), ago(16)], [ago(160), ago(61)]]);
+        expect(stretches[0]).to.deep.include(none);
+        expect(stretches[1]).to.deep.include({ days: 45, average: 2.9, numbersCover: { startDate: ago(60), endDate: asOf }, ...better });
+
+        // Late enough to fall before the last stretch began: that one no longer follows the medicines it was compared with.
+        const [now, between, before] = await changed([{ ...melatonin, endDate: ago(81) }, { ...melatonin, dosages: evening(2), startDate: ago(80), endDate: ago(61) }, { ...melatonin, startDate: ago(60) }, guanfacine(1, ago(60))]);
+        expect([between.startDate, between.endDate]).to.deep.equal([ago(80), ago(61)]);
+        expect(between).to.deep.include(none);
+        expect(now).to.deep.include({ average: 2.9, comparedWithPrior: null, comparedWithAll: better.comparedWithAll });
+        expect(before).to.deep.include({ endDate: ago(81), average: 2.4, numbersCover: { startDate: ago(160), endDate: ago(61) }, comparedWithPrior: { shows: 'dash' } });
+      });
+
+      it('keeps the numbers of a stretch whose first day was corrected, with the dates they are for', async function () {
+        const [now, before] = await changed([melatonin, guanfacine(1, ago(50))]);
+        expect(now).to.deep.include({ startDate: ago(50), days: 51, average: 2.9, numbersCover: { startDate: ago(60), endDate: asOf }, ...better });
+        expect(before).to.deep.include({ endDate: ago(51), average: 2.4, numbersCover: { startDate: ago(160), endDate: ago(61) } });
+        // A first day that was never on record stays unknown.
+        const undated = await changed([record('Melatonin', evening(1), null), guanfacine(1, ago(60))]);
+        expect(undated[1]).to.deep.include({ startDate: null, days: null, average: 2.4 });
+        expect(undated[1].numbersCover).to.equal(null);
+      });
+
+      it('gives the numbers of a stretch now split by a break to the part that shares most of its days', async function () {
+        const [now, off, tiny] = await changed([melatonin, guanfacine(1, ago(60), ago(58)), guanfacine(1, ago(50))]);
+        expect(now).to.deep.include({ startDate: ago(50), average: 2.9, numbersCover: { startDate: ago(60), endDate: asOf }, comparedWithPrior: null });
+        expect(off.stopped).to.deep.equal(['Guanfacine']);
+        expect(tiny).to.deep.include({ startDate: ago(60), days: 3, ...none });
+      });
+
+      it('ends today where the parent lives, though the analysis ran on a day that is tomorrow there', async function () {
+        const [zone, local] = ['Pacific/Kiritimati', 'Etc/GMT+12'].map(timeZone => [timeZone, todayIn(timeZone)]).find(([, day]) => day !== NOW);
+        const tomorrow = addDays(local, 1);
+        const cocktails = twoStretches({ endDate: `${tomorrow}T00:00:00Z`, isCurrent: true });
+        const api = apiFor({ medications: [melatonin, guanfacine(1, ago(60)), record('Zinc', morning(5), local), record('Iron', morning(5), tomorrow)],
+          analysis: analysisOf(cocktails, tomorrow), analysisIsCurrent: false, firstScoredDay: ago(160), scoreOn: () => 2.5 });
+        const { through, stretches: [now, before] } = await readMedicineHistory(api, 'child-1', zone);
+        expect([through, now.startDate, now.endDate, before.endDate]).to.deep.equal([local, local, local, addDays(local, -1)]);
+        expect(now.medicines.map(({ name }) => name)).to.deep.equal(['Melatonin', 'Guanfacine', 'Zinc']);
+        expect(before.numbersCover).to.deep.equal({ startDate: ago(60), endDate: local });
+      });
+
+      it('AC-PAGE-02: a first stretch that is no longer the only one waits for its comparison with all medicines', async function () {
+        const only = analysisOf([published([['Melatonin', evening(1)]], ago(160), asOf, { isCurrent: true })], asOf);
+        const [now, before] = await changed([melatonin, guanfacine(1, ago(4))], { analysis: only });
+        expect(now).to.deep.include(none);
+        expect(before).to.deep.include({ average: 2.5, comparedWithPrior: { shows: 'dash' }, comparedWithAll: null });
+        // A correction that adds no stretch leaves it the only one.
+        const [corrected] = await changed([{ ...melatonin, startDate: ago(150) }], { analysis: only });
+        expect(corrected).to.deep.include({ startDate: ago(150), average: 2.5, comparedWithPrior: { shows: 'dash' }, comparedWithAll: { shows: 'dash' } });
+      });
     });
 
     it('fails, and never answers with less, when the API\'s answer is not what it needs', async function () {

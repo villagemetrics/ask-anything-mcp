@@ -4,7 +4,7 @@
  * page to copy, logo included.
  *
  *   const texts = loadReportTexts();
- *   texts.reports                              // ['doctor'], the reports there is a guide for
+ *   texts.reports                              // ['doctor', …], the reports there is a guide for
  *   texts.guideFor('doctor')                   // the whole answer of get_report_guide
  *   texts.descriptionFor('get_day_scores')     // that tool's description
  *   texts.instructions                         // what the server tells an assistant when it connects
@@ -18,7 +18,16 @@ import { MAX_ANSWER_CHARACTERS } from './answerPage.js';
 const MAX_DESCRIPTION_CHARACTERS = 4096;
 const MAX_INSTRUCTIONS_CHARACTERS = 2000;
 
-const GUIDE_FILES = { doctor: 'guide-doctor.txt' };
+const GUIDE_FILES = {
+  doctor: 'guide-doctor.txt',
+  specialist: 'guide-specialist.txt',
+  school: 'guide-school.txt',
+  therapist: 'guide-therapist.txt',
+  caregiver: 'guide-caregiver.txt',
+  sleep: 'guide-one-thing.txt',
+  behavior: 'guide-one-thing.txt',
+  medicine: 'guide-one-thing.txt'
+};
 
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8').trim();
 
@@ -52,10 +61,13 @@ export function loadReportTexts() {
   const questionsByReport = JSON.parse(read('./report-questions.json'));
   const rules = read('./text/rules-for-every-report.txt');
   const page = fill(read('./text/page-frame.txt'), { logo: read('./text/villagemetrics-logo.svg') });
+  const oneThing = readSections(read('./text/guide-one-thing.txt'));
   const guides = new Map(Object.entries(GUIDE_FILES).map(([report, file]) => {
     const questions = questionsByReport[report].map((question, index) =>
       `${index + 1}. ${fill(question, { childName: '[the child\'s name]', assistantName: '[your own name]' })}`).join('\n');
-    const guide = [rules, fill(read(`./text/${file}`), { questions }), page].join('\n\n');
+    const topic = file === 'guide-one-thing.txt' ? oneThing.get(report) : read(`./text/${file}`);
+    if (!topic) throw new Error(`There is no text for the ${report} report`);
+    const guide = [rules, fill(topic, { questions }), page].join('\n\n');
     if (guide.length >= MAX_ANSWER_CHARACTERS) throw new Error(`The ${report} guide must stay under ${MAX_ANSWER_CHARACTERS} characters`);
     return [report, guide];
   }));

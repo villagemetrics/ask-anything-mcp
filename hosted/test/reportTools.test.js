@@ -8,10 +8,12 @@ import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { ToolRegistry } from '../../src/tools/registry.js';
 import { SessionManager } from '../../src/session/sessionManager.js';
+import { loadReportTexts } from '../../src/reports/reportTexts.js';
 import { addDays, daysThrough, todayIn } from '../../src/reports/calendar.js';
 import { DEVICE_INSTRUCTION } from './deviceInstruction.js';
 import { startHostedStand } from './hostedStand.js';
 
+const REPORTS = ['doctor', 'specialist', 'school', 'therapist', 'caregiver', 'sleep', 'behavior', 'medicine'];
 const REPORT_TOOLS = ['get_report_guide', 'read_journal_entries', 'get_day_scores', 'get_medicine_history', 'check_comparisons'];
 const FEED = 'GET /v1/feed/:childId';
 const DAY_SCORES = 'GET /v1/children/:childId/day-scores';
@@ -60,49 +62,81 @@ describe('Hosted report tools', function () {
   }
   const askedFor = (family, path) => stand.sent(family).filter(request => request.path.endsWith(path));
 
-  describe('the doctor guide', function () {
-    it('AC-GUIDE-02, AC-REPORT-01: gives the questions in the app\'s words, the page and the real logo, with no child selected', async function () {
-      const family = await parent({ select: false });
-      const guide = await stand.ask(family, 'get_report_guide', { report: 'doctor' });
-      const questions = JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')).doctor;
-      expect(questions).to.have.length(3);
-      expect(guide).to.include(questions.map((question, index) => `${index + 1}. ${question}`).join('\n'));
-      const logo = readFileSync(reports('text/villagemetrics-logo.svg'), 'utf8');
-      expect(guide).to.include(logo.trim());
-      // Compared by eye with product/assets/logo-package/less-padding-logos/VM_logo_side_grey_text_transparent.png. Compare again before changing this.
-      expect(createHash('sha256').update(logo).digest('hex')).to.equal('408958afbf3f87eb68815ea1b41c3b0cd7236852edd6fc0c0e70b9f42d8e8ddb');
-      expect(guide.length).to.be.lessThan(45_000);
-      expect(guide).to.not.match(/\{\{/);
-    });
-
-    it('AC-GUIDE-08, AC-TOOLS-02: no words of ours name Claude or send the parent to their device', async function () {
+  describe('report guides', function () {
+    it('AC-GUIDE-01, AC-GUIDE-02, AC-REPORT-01: offers every report and gives its questions, page and real logo with no child selected', async function () {
       const family = await parent({ select: false });
       const claude = await stand.claude(family, 'auto');
-      const said = [claude.client.getInstructions(), await claude.call('get_report_guide', { report: 'doctor' }),
-        ...(await claude.tools()).filter(({ name }) => REPORT_TOOLS.includes(name)).map(tool => JSON.stringify(tool))];
-      await claude.close();
-      expect(said).to.have.length(7);
-      for (const words of said) {
-        expect(words).to.not.match(/claude|anthropic|artifact/i);
-        expect(words).to.not.match(DEVICE_INSTRUCTION);
+      try {
+        const questions = JSON.parse(readFileSync(reports('report-questions.json'), 'utf8'));
+        const logo = readFileSync(reports('text/villagemetrics-logo.svg'), 'utf8');
+        // Compared by eye with product/assets/logo-package/less-padding-logos/VM_logo_side_grey_text_transparent.png. Compare again before changing this.
+        expect(createHash('sha256').update(logo).digest('hex')).to.equal('408958afbf3f87eb68815ea1b41c3b0cd7236852edd6fc0c0e70b9f42d8e8ddb');
+        const tools = (await claude.tools()).filter(({ name }) => REPORT_TOOLS.includes(name));
+        const definition = tools.find(({ name }) => name === 'get_report_guide');
+        expect(definition.inputSchema.properties.report.enum).to.deep.equal(REPORTS);
+        const instructions = claude.client.getInstructions();
+        const guideTitles = {
+          doctor: 'THIS REPORT: A VISIT WITH THE DOCTOR',
+          specialist: 'FOR A NEW SPECIALIST',
+          school: 'FOR A SCHOOL OR IEP TEAM',
+          therapist: 'FOR A THERAPIST',
+          caregiver: 'FOR A NEW CAREGIVER',
+          sleep: 'ONE THING: SLEEP',
+          behavior: 'ONE THING: A BEHAVIOR',
+          medicine: 'ONE THING: A MEDICINE'
+        };
+        // What leads an assistant to the right guide, from the app's message or the parent's own words.
+        expect(instructions).to.include('When a parent asks for a report, summary or page from the journal, call get_report_guide before any question or other tool.')
+          .and.include('This holds whether they paste a message from the VillageMetrics app or ask in their own words.')
+          .and.include('Choose doctor for a regular doctor visit, specialist for a new doctor, school for a teacher or IEP meeting, therapist for therapy or ABA, '
+            + 'caregiver for a sitter or new caregiver, and sleep, behavior or medicine for a report about that one thing.');
+        expect(definition.description).to.include('Call this first, before asking the parent anything, whenever they want a report, a summary or a page to bring to an appointment.');
+        const described = {
+          doctor: /^"doctor" is a report for a visit with the child's doctor/m,
+          specialist: /^"specialist" gives a new specialist or clinician the full history/m,
+          school: /^"school" is for a teacher, IEP meeting or school team/m,
+          therapist: /^"therapist" is for an ABA therapist, BCBA or other therapist/m,
+          caregiver: /^"caregiver" is a page for a new caregiver, babysitter/m,
+          sleep: /^"sleep" shows hard and easy nights/m,
+          behavior: /^"behavior" shows when a behavior happens, what came before it and what has helped/m,
+          medicine: /^"medicine" covers one medicine or the history of all medicines/m
+        };
+        for (const report of REPORTS) {
+          expect(definition.description).to.match(described[report]);
+          const asked = questions[report].map((question, index) => `${index + 1}. ${question
+            .replace('{{childName}}', "[the child's name]").replace('{{assistantName}}', '[your own name]')}`).join('\n');
+          const guide = await claude.call('get_report_guide', { report });
+          expect(guide).to.include(guideTitles[report]).and.include(asked).and.include(logo.trim());
+          expect(guide.length).to.be.lessThan(45_000);
+          expect(guide).to.not.match(/\{\{/);
+          // AC-GUIDE-08 / AC-TOOLS-02: any connected assistant can use the guide without setup.
+          expect(guide).to.not.match(/claude|anthropic|artifact/i).and.to.not.match(DEVICE_INSTRUCTION);
+        }
+        for (const words of [instructions, ...tools.map(tool => JSON.stringify(tool))]) {
+          expect(words).to.not.match(/claude|anthropic|artifact/i).and.to.not.match(DEVICE_INSTRUCTION);
+        }
+        expect(await stand.ask(family, 'get_report_guide', { report: 'vacation' }))
+          .to.equal(`Error: There is no guide for that report. Send one of: ${REPORTS.join(', ')}.`);
+        expect(askedFor(family, '/report-guides').map(({ body }) => body.report)).to.deep.equal(REPORTS);
+      } finally {
+        await claude.close();
       }
     });
 
     it('AC-GUIDE-02: every report\'s questions are the app\'s, byte for byte', function () {
       // The app's copy, src/constants/report-questions.json in app-frontend, comes with the app's screens and is checked against the same hash.
       expect(createHash('sha256').update(readFileSync(reports('report-questions.json'))).digest('hex')).to.equal(QUESTIONS_SHA256);
-      expect(Object.keys(JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')))).to.deep.equal(
-        ['doctor', 'specialist', 'school', 'therapist', 'caregiver', 'sleep', 'behavior', 'medicine']);
+      expect(Object.keys(JSON.parse(readFileSync(reports('report-questions.json'), 'utf8')))).to.deep.equal(REPORTS);
     });
 
-    it('offers only the reports that have a guide', async function () {
-      const family = await parent({ select: false });
-      const claude = await stand.claude(family, 'legacy');
-      const { inputSchema } = (await claude.tools()).find(({ name }) => name === 'get_report_guide');
-      await claude.close();
-      expect(inputSchema.properties.report.enum).to.deep.equal(['doctor']);
-      expect(await stand.ask(family, 'get_report_guide', { report: 'school' })).to.equal('Error: There is no guide for that report. Send one of: doctor.');
-      expect(askedFor(family, '/report-guides')).to.have.length(0);
+    it('AC-GUIDE-07: every guide is the same text with a child selected, and says nothing about that child', async function () {
+      const family = await parent();
+      const childId = family.children[0].childId;
+      for (const report of REPORTS) {
+        const guide = await stand.ask(family, 'get_report_guide', { report });
+        expect(guide, report).to.equal(loadReportTexts().guideFor(report));
+        expect(guide, report).to.not.match(/maya|thompson/i).and.to.not.include(childId);
+      }
     });
 
     it('AC-USE-01: tells the API which guide was asked for, and gives the guide whatever the API answers', async function () {
@@ -134,7 +168,7 @@ describe('Hosted report tools', function () {
       const family = await parent({ [FEED]: feedOf(cards) });
       const answer = await stand.ask(family, 'read_journal_entries', { startDate: '2026-11-01', endDate: '2026-11-30' });
       expect(answer).to.deep.equal({
-        childName: 'Maya Thompson', startDate: '2026-11-01', endDate: '2026-11-30', total: 2, shown: 2, nextOffset: null,
+        childName: 'Maya Thompson', startDate: '2026-11-01', endDate: '2026-11-30', total: 2, shown: 2, nextPage: null, nextOffset: null,
         entries: [
           { journalEntryId: 'entry-1', date: '2026-11-08', weekday: 'Sunday', shownAt: '2026-11-08T20:30', author: 'Ruth Thompson', authorRole: 'parentGuardian', words: 'um supper was good 1', hashtags: ['#Supper'] },
           { journalEntryId: 'entry-2', date: '2026-11-08', weekday: 'Sunday', shownAt: '2026-11-07T07:10', author: 'Kim Reyes', authorRole: null, words: 'um supper was good 2', hashtags: [] }
@@ -153,13 +187,19 @@ describe('Hosted report tools', function () {
       const claude = await stand.claude(family, 'auto');
       const read = [];
       let pages = 0;
-      for (let offset = 0; offset !== null; pages++) {
-        const answer = await claude.call('read_journal_entries', { startDate: '2026-11-01', endDate: '2026-11-30', offset });
+      for (let request = { startDate: '2026-11-01', endDate: '2026-11-30' }; request !== null; pages++) {
+        const answer = await claude.call('read_journal_entries', request);
         expect(answer.length).to.be.lessThan(45_000);
-        const { entries, shown, total, nextOffset } = JSON.parse(answer);
+        const { entries, shown, total, nextPage } = JSON.parse(answer);
         expect([entries.length, total]).to.deep.equal([shown, 130]);
         read.push(...entries);
-        offset = nextOffset;
+        expect(read.length).to.be.at.most(cards.length);
+        if (nextPage) expect(nextPage).to.have.all.keys('cursor');
+        if (pages === 0) {
+          expect(await stand.ask(family, 'read_journal_entries', { ...nextPage, offset: 10 }))
+            .to.equal('Error: To continue reading, send nextPage from the previous answer unchanged.');
+        }
+        request = nextPage;
       }
       await claude.close();
       expect(read.map(({ journalEntryId, words }) => [journalEntryId, words])).to.deep.equal(cards.map(({ journalEntryId, text }) => [journalEntryId, text]));
@@ -189,6 +229,7 @@ describe('Hosted report tools', function () {
       expect(await ask({ startDate: '2026-02-30', endDate: '2026-03-01' })).to.equal('Error: startDate must be a date that exists, written YYYY-MM-DD, such as 2026-12-05.');
       expect(await ask({ startDate: '2026-03-02', endDate: '2026-03-01' })).to.equal('Error: startDate is after endDate. Send the earlier day as startDate.');
       expect(await ask({ startDate: '2025-01-01', endDate: '2026-02-05' })).to.equal('Error: Those dates cover more than 400 days. Ask for 400 days or fewer at a time.');
+      expect(await ask({ cursor: 'not-a-page' })).to.equal('Error: To continue reading, send nextPage from the previous answer unchanged.');
       expect(askedFor(family, family.children[0].childId)).to.have.length(0);
       expect(await ask({ startDate: '2026-01-01', endDate: '2026-02-01' })).to.equal('Error: The journal entries for those dates could not be read. Try again.');
     });
@@ -249,13 +290,18 @@ describe('Hosted report tools', function () {
     it('AC-REPORT-14: says which counts and averages may be called different', async function () {
       const family = await parent({ [DAY_SCORES]: scoresOf('2024-06-01', scoreOf) });
       const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+      const longStretch = { startDate: '2024-01-01', endDate: '2025-12-31' };
       const answer = await stand.ask(family, 'check_comparisons', {
         counts: [{ name: 'hitting', first: { times: 11, outOf: 58 }, second: { times: 4, outOf: 50 } }],
         averages: [
           { name: 'school days', first: { startDate: '2025-12-01', endDate: '2026-01-31', weekdays, except: ['2025-12-25'] }, second: { startDate: '2026-02-01', endDate: '2026-03-31', weekdays } },
           { name: 'since the visit', first: { startDate: '2025-12-01', endDate: '2025-12-31' }, second: { startDate: '2026-01-01', endDate: '2026-01-31' } },
           { name: 'a few days', first: { dates: ['2026-01-05', '2026-01-06', '2026-01-06'] }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
-          { name: 'two years', first: { startDate: '2024-01-01', endDate: '2025-12-31' }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } }
+          { name: 'two years', first: longStretch, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
+          { name: 'average day now', first: longStretch, second: longStretch },
+          // 1,096 days, scored on the 214 since the family's first score; and 162 days, scored on the last 10.
+          { name: 'years before the first score', first: { startDate: '2022-01-01', endDate: '2024-12-31' }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } },
+          { name: 'just begun', first: { startDate: '2024-01-01', endDate: '2024-06-10' }, second: { startDate: '2026-02-01', endDate: '2026-03-31' } }
         ]
       });
       expect(answer.counts).to.deep.equal([{ name: 'hitting', firstPercent: 19, secondPercent: 8, clear: true, direction: 'less' }]);
@@ -270,6 +316,14 @@ describe('Hosted report tools', function () {
       // 731 days, of which the 579 since the family's first score count. Read 400 days at a time.
       expect(answer.averages[3].first).to.include({ days: 731, scoredDays: 579 });
       expect(answer.averages[3].comparison.word).to.equal('better');
+      // The one-medicine guide asks for both sides of the same stretch and prints only the first.
+      const { first, second } = answer.averages[4];
+      expect(first).to.deep.equal({ average: 1.9, meaning: 'hard day', onScale: '35%', scoredDays: 579, days: 731 });
+      expect(second).to.deep.equal(first);
+      // Days before the first score don't count, toward half the days or toward 20 (RULE-007).
+      expect(answer.averages[5].first).to.include({ days: 1096, scoredDays: 214 });
+      expect(answer.averages[5].comparison.word).to.equal('better');
+      expect(answer.averages[6].comparison).to.include({ word: 'little to go on', why: 'first: scores on 10 of the 10 days since scores began' });
       const reads = askedFor(family, '/day-scores').slice(1).map(({ query }) => query);
       expect(reads.every(({ startDate, endDate }) => daysThrough(startDate, endDate) <= 400 && startDate >= '2024-06-01')).to.equal(true);
       expect(reads.reduce((days, { startDate, endDate }) => days + daysThrough(startDate, endDate), 0)).to.equal(daysThrough('2024-06-01', '2026-03-31'));

@@ -61,6 +61,12 @@ describe('Report comparisons', function () {
     expect(compareCounts({ times: 8, outOf: 60 }, { times: 8, outOf: 50 })).to.include({ clear: false, direction: 'more' });
     expect(compareCounts({ times: 0, outOf: 50 }, { times: 0, outOf: 50 })).to.deep.equal({ firstPercent: 0, secondPercent: 0, clear: false, direction: 'same' });
     expect(compareCounts({ times: 0, outOf: 0 }, { times: 4, outOf: 50 })).to.deep.equal({ firstPercent: null, secondPercent: 8, clear: false, direction: 'same' });
+    // Chance alone gives each of these gaps exactly 1 time in 5, which is not less than that.
+    for (const [first, second] of [[[1, 1], [0, 4]], [[2, 7], [0, 8]], [[5, 8], [8, 8]], [[3, 6], [0, 4]]]) {
+      const [one, other] = [first, second].map(([times, outOf]) => ({ times, outOf }));
+      expect(compareCounts(one, other).clear, `${first} against ${second}`).to.equal(false);
+      expect(compareCounts(other, one).clear, `${second} against ${first}`).to.equal(false);
+    }
     // A textbook table: Fisher's tea tasting, 3 of 4 against 1 of 4.
     expect(chanceOfGap({ times: 3, outOf: 4 }, { times: 1, outOf: 4 })).to.be.closeTo(0.4857, 0.0001);
     // Far into the tail, and with large totals.
