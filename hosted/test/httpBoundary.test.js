@@ -20,7 +20,8 @@ const config = loadConfig({
   CONNECT_BASE_URL: 'https://connect.example',
   VM_API_BASE_URL: 'https://api.example',
   EXCHANGE_SECRET_PARAMETER: '/vm/secrets/example',
-  TOOL_STATE_TABLE: 'assistant_tool_state'
+  TOOL_STATE_TABLE: 'assistant_tool_state',
+  REPORT_TOOLS_ENABLED: 'false'
 });
 const granted = () => ({
   outcome: 'granted',
@@ -268,9 +269,10 @@ describe('Hosted tools: the HTTP boundary', function () {
   });
 
   it('does not start without its settings', function () {
-    const env = { CONNECT_BASE_URL: 'https://connect.example', VM_API_BASE_URL: 'https://api.example', EXCHANGE_SECRET_PARAMETER: '/p', TOOL_STATE_TABLE: 't' };
+    const env = { CONNECT_BASE_URL: 'https://connect.example', VM_API_BASE_URL: 'https://api.example', EXCHANGE_SECRET_PARAMETER: '/p', TOOL_STATE_TABLE: 't', REPORT_TOOLS_ENABLED: 'false' };
     for (const name of Object.keys(env)) expect(() => loadConfig({ ...env, [name]: undefined }), name).to.throw(name);
     expect(() => loadConfig({ ...env, VM_API_BASE_URL: 'http://api.example' })).to.throw('https');
     expect(() => loadConfig({ ...env, CONNECT_BASE_URL: 'https://connect.example/mcp' })).to.throw('origin');
+    expect(() => loadConfig({ ...env, REPORT_TOOLS_ENABLED: 'yes' })).to.throw('REPORT_TOOLS_ENABLED must be true or false');
   });
 });

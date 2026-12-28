@@ -14,6 +14,7 @@ import { startHostedStand } from './hostedStand.js';
 const [userId, email, phoneNumber, inviteCode] = LEAKED;
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const MODES = ['legacy', 'auto'];
+const REPORT_TOOLS = ['get_report_guide', 'read_journal_entries', 'get_day_scores', 'get_medicine_history', 'check_comparisons'];
 const IMPORT_TOOLS = ['begin_email_import', 'check_email_imports', 'prepare_email_review', 'add_email_journal_entries'];
 const HELP = '# External AI Integration\n\nConnect Claude to VillageMetrics.\n';
 // Help about the app itself may name the parent's device, and says what it always said.
@@ -138,7 +139,7 @@ describe('Hosted tools: what Claude can read and send', function () {
         const claude = await stand.claude(family, mode);
         const tools = await claude.tools();
         await claude.close();
-        const others = ['list_children', 'select_child', 'get_version_info', 'get_product_help', 'submit_product_feedback', ...IMPORT_TOOLS];
+        const others = ['list_children', 'select_child', 'get_version_info', 'get_product_help', 'submit_product_feedback', ...IMPORT_TOOLS, ...REPORT_TOOLS];
         expect(tools.map(tool => tool.name)).to.have.members([...TOOL_ANSWERS.map(({ tool }) => tool), ...others]);
 
         const said = [['the tool list', tools]];

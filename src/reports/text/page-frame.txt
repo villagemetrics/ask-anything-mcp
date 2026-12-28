@@ -1,0 +1,100 @@
+THE PAGE
+
+Copy this page and fill it in. Each <section class="page"> is one sheet of letter paper, 816 by 1056 pixels, and what is on it must fit above the foot: about 860 pixels under the line at the top. A report of one sheet uses <section class="page tight">, which sets everything a little closer. Before you write a sheet, add up the pixels of what goes on it. On a tight sheet: 30 for each line of the title, 20 for each line under it, 30 for a section title, 40 and then 23 a row for "What changed", 85 for tiles, 155 for a weekly chart and the line above it, 17 for each line of a note, 20 for each question. On any other sheet add a tenth. A line holds about 95 characters. Over 820, shorten notes or move a part to the next sheet. For a medicine table budget 70 for its heading and column labels, then 9 plus 17 per wrapped line (20 on a regular sheet) in each cell, plus space for scales. Use the tallest cell for each row, including all comparison text. If the full history needs more sheets, break between rows and repeat the heading and column labels. Never drop history rows to fit. Check in print preview that each row ends above the foot. Leave the styles of .page and svg as they are. Never shrink the text below 12 pixels, in a picture too: to make a chart shorter, draw it again with less height at the same 704 width, and never scale it down. Put the logo in full on every sheet, or define it once and show it again with <use>.
+
+Header: the child's name in bold, then ", age N" if the parent gave it, then "For Dr. Example, May 3, 2026" if they gave the reader and the visit. Without them: "Sam Example · For Sam's doctor · Made April 28, 2026". "Made" keeps the date from reading as the visit's.
+
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TITLE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E3E7EE;color:#1B2233;font:15px/21px 'Open Sans','Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:816px;height:1056px;margin:0 auto 24px;padding:26px 56px 18px;background:#fff;display:flex;flex-direction:column}
+.top{display:flex;justify-content:space-between;align-items:flex-end;font-size:14px;color:#4A5268}
+.top b{color:#1B2233}
+.logo svg{display:block;width:167px;height:32px}
+.line{height:3px;flex:none;margin:8px 0 14px;background:linear-gradient(90deg,#F79A3E,#EE2A7B 45%,#2F86C8)}
+.foot{margin-top:auto;padding-top:8px;border-top:1px solid #D5DAE4;display:flex;justify-content:space-between;font-size:12px;line-height:18px;color:#4A5268}
+h1{margin:0 0 6px;font-size:28px;line-height:34px}
+h2{margin:0;font-size:18px;line-height:26px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin:10px 0 4px}
+.lead{margin:0;font-size:15px;line-height:22px}
+.note{font-size:13px;line-height:19px;color:#4A5268}
+.good{color:#1E7A46;font-weight:700}.bad{color:#B4371F;font-weight:700}.same{color:#4A5268;font-weight:700}.little{color:#6B7285}.new{color:#1F6FC4;font-weight:700}
+.scale{display:flex;gap:2px;position:relative;margin-top:26px}
+.scale>div{flex:1;text-align:center;padding:4px 0;font-size:13px;line-height:18px;font-weight:600}
+.scale b{display:block;font-size:16px}.scale .point b{display:inline}
+.s1{background:#C4362C;fill:#C4362C;color:#fff}.s2{background:#F2B36F;fill:#F2B36F;color:#3D2503}.s3{background:#A9D6A6;fill:#A9D6A6;color:#12361A}.s4{background:#237A45;fill:#237A45;color:#fff}
+.point{position:absolute;top:-24px;white-space:nowrap;font-size:14px;line-height:16px}
+.point i{position:absolute;top:14px;left:-7px;border:7px solid transparent;border-top:9px solid #1B2233;border-bottom:0}
+.point.left span{position:absolute;right:12px}.point.right span{position:absolute;left:12px}
+p{margin:2px 0}
+svg{display:block;overflow:visible;min-height:0;flex-shrink:1!important}td svg{display:inline-block;vertical-align:middle}
+.mini{position:relative;display:inline-flex;gap:1px;width:104px;height:8px;margin-left:8px}
+.mini>span{flex:1}
+.mini i{position:absolute;top:-9px;margin-left:-6px;border:6px solid transparent;border-top:8px solid #1B2233;border-bottom:0}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px}
+.card{border:1px solid #D5DAE4;border-radius:6px;padding:12px 16px}
+.big{font-size:28px;line-height:34px;font-weight:700}
+.pair{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #D5DAE4;margin-top:8px;padding-top:8px;font-size:13px;line-height:18px}
+.pair b{display:block;font-size:19px;line-height:24px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.tile{border-top:4px solid #4A5268;padding-top:6px}.tile.good-top{border-color:#1E7A46}.tile.bad-top{border-color:#B4371F}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:20px}
+th{text-align:left;font-size:13px;color:#4A5268;border-bottom:1px solid #1B2233;padding:4px 8px 4px 0}
+td{vertical-align:top;border-bottom:1px solid #D5DAE4;padding:4px 8px 4px 0}
+tr.now td{background:#EDF3FB}
+.meds{table-layout:fixed}.meds th,.meds td{white-space:normal;overflow-wrap:anywhere}.meds th:nth-child(1){width:100px}.meds th:nth-child(2){width:166px}.meds th:nth-child(4){width:116px}.meds th:nth-child(n+5){width:103px}
+.tight{font-size:14px;line-height:19px;padding-top:20px;padding-bottom:12px}
+.tight .line{margin:6px 0 8px}.tight h1{margin:0 0 3px;font-size:25px;line-height:30px}.tight h2{font-size:16px;line-height:22px}.tight .head{margin:6px 0 2px}
+.tight .lead{font-size:14px;line-height:20px}.tight .note{font-size:12.5px;line-height:17px}
+.tight table{font-size:13px;line-height:17px}.tight th{font-size:12px;line-height:15px;padding:2px 8px 2px 0}.tight td{padding:3px 8px 3px 0}
+.tight li{margin:1px 0}.tight .mini{width:80px}.tight .foot{padding-top:5px;line-height:16px}
+ol,ul{margin:2px 0;padding-left:24px}li{margin:2px 0}
+@page{size:letter;margin:0}
+@media print{body{background:#fff}.page{margin:0;break-after:page}.page:last-child{break-after:auto}}
+</style></head><body>
+<section class="page">
+<div class="top"><div class="logo">{{logo}}</div><div><b>CHILD</b> · For READER</div></div>
+<div class="line"></div>
+<h1>TITLE</h1>
+<p class="lead">LEAD</p>
+...the parts, in the guide's order...
+<div class="foot"><span>Made by ASSISTANT from CHILD's VillageMetrics journal</span><span>Page 1 of 1</span></div>
+</section>
+</body></html>
+
+The harder pictures, with made-up numbers
+
+The score scale. A pointer's left is that average's onScale, exactly as the tool gives it. Put the lower score's label on its left and the higher one's on its right, so that they never overlap. Keep each label to a word and its number: its dates and words go in the card or the line under the scale. When no card under the scale gives each average's words, put a line there that does, such as "Before, Mar 1 to Apr 30: 2.2, hard day. Now, since May 1: 2.9, good day."
+<div class="scale"><div class="point left" style="left:42.5%"><span>Before <b>2.2</b></span><i></i></div><div class="point right" style="left:60%"><span>now <b>2.9</b></span><i></i></div>
+<div class="s1"><b>1</b>Very difficult day</div><div class="s2"><b>2</b>Hard day</div><div class="s3"><b>3</b>Good day</div><div class="s4"><b>4</b>Excellent day</div></div>
+
+The small scale beside an average and its words, with the same left.
+<b>2.9</b> good day<span class="mini"><span class="s1"></span><span class="s2"></span><span class="s3"></span><span class="s4"></span><i style="left:60%"></i></span>
+
+A comparison: a word always follows the percent.
+<b class="good">+18%</b> better &nbsp; <b class="bad">-14%</b> worse &nbsp; <b class="same">-3%</b> similar &nbsp; <span class="little">+7% little to go on: scores on 24 of 40 days</span> &nbsp; <span class="little">–</span>
+
+A tile. Its top is good-top or bad-top, the same as its word, and plain when there is no clear change.
+<div class="tile good-top"><b class="good">Better</b><div>Less hitting</div><div class="big">9 to 3</div><div class="note">of 41 entries, then of 44</div></div>
+
+One row of "What changed": the open dot is before, the solid dot is now. A dot's cx is its percent times 2 on a line that runs from 0% to 50%. Use a longer or shorter range for every row when that fits the numbers better, and label its ends once above the rows. Each side gives its count, then its percent.
+<table><tr><th>Mentions</th><th>0% to 50% of entries</th><th>Mar, Apr<br>of 41 entries</th><th>since May 1<br>of 44 entries</th><th></th></tr>
+<tr><td>Hitting</td><td><svg width="116" height="14" viewBox="-8 0 116 14"><path d="M0 7H100" stroke="#D5DAE4"/><path d="M14 7H44" stroke="#8FB8E8" stroke-width="2"/><circle cx="44" cy="7" r="5" fill="#fff" stroke="#6B7285" stroke-width="2"/><circle cx="14" cy="7" r="6" fill="#1F6FC4"/></svg></td><td>9 (22%)</td><td><b>3 (7%)</b></td><td class="good">Better</td></tr></table>
+
+Two rows of a medicine table. What the family saw is in every row that the entries can fill.
+<table class="meds"><tr><th>Started</th><th>Medicines</th><th>What the family saw</th><th>Average day</th><th>vs. prior<br>meds</th><th>vs. all<br>meds</th></tr>
+<tr class="now"><td><b>May 1, 2026</b><br>44 days so far</td><td><b>Medicine A</b> 10 mg evening, <span class="new">up from 5 mg</span><br>Medicine B 20 mg morning</td><td>Less hitting. Harder to fall asleep.</td><td><b>2.9</b> good day<br><span class="mini" style="margin:10px 0 0"><span class="s1"></span><span class="s2"></span><span class="s3"></span><span class="s4"></span><i style="left:60%"></i></span><br>40 entries</td><td><b class="good">+18%</b><br>better</td><td><b class="same">+4%</b><br>similar</td></tr>
+<tr><td><b>Nov 3, 2025</b><br>179 days</td><td>Medicine A 5 mg evening, new<br>Medicine B 20 mg morning</td><td>At first, calmer after school.</td><td>...</td><td class="little">+7% little to go on: scores on 24 of 40 days</td><td>not in the comparisons yet</td></tr></table>
+
+The weekly chart. Weeks before are gray and weeks since are blue, with a vertical line at the change. y is 20 + (4 - score) * 40, so 4 is at 20 and 1 at 140. Break the line where a week is missing, and don't draw a last week of under four days. Name each side in a line above the plot with its dates, its average with that average's own words, and its scored days, and put the months under it. Nothing in it is called better or worse.
+<div style="display:flex;justify-content:space-between;font-size:12px"><b>Mar 1 to Apr 30: 2.2, hard day, 52 scored days</b><b>Since May 1: 2.9, good day, 41 scored days</b></div>
+<svg width="704" height="170" viewBox="0 0 704 170" font-size="12"><g fill="#4A5268"><text y="24">4 Excellent</text><text y="64">3 Good</text><text y="104">2 Hard</text><text y="144">1 Very difficult</text></g><rect x="96" y="20" width="6" height="20" fill="#237A45"/><rect x="96" y="40" width="6" height="40" fill="#A9D6A6"/><rect x="96" y="80" width="6" height="40" fill="#F2B36F"/><rect x="96" y="120" width="6" height="20" fill="#C4362C"/><path d="M108 20H704M108 60H704M108 100H704M108 140H704" stroke="#D5DAE4"/>
+<polyline points="130,92 165,88 200,95" fill="none" stroke="#6B7285" stroke-width="2"/><circle cx="130" cy="92" r="4" fill="#6B7285"/><path d="M400 6V140" stroke="#1B2233" stroke-width="2"/><polyline points="420,70 455,64" fill="none" stroke="#1F6FC4" stroke-width="2"/><circle cx="420" cy="70" r="4" fill="#1F6FC4"/><text x="130" y="160">March</text></svg>
+
+The medicine chart, for four or more medicines. One line for each medicine, with time running left to right on one shared scale from the first stretch to today. Each dose is a bar over its dates: a taller bar is a higher dose of that medicine, 14 to 26 pixels, with the dose written on it, or above it when it is too narrow. Medicines taken now are blue (#1F6FC4) and past ones gray (#6B7285). Under them, one last part has the average day of each stretch: a dark bar over its dates, with its number and that number's own words above it, on four bands in the score colors, each band named at the left. Copy its bands and names as they are here. y is 150 - score * 18, so 1 is at 132 and 4 at 78. When a stretch is too narrow for the words, leave its number out of the picture too, and give both under it, such as "Mar 2 to Mar 20: 2.5, between hard and good". A stretch with no average has its medicines and no dark bar. Say above it: "A taller bar is a higher dose, but the heights aren't to scale. The ones in blue are still taken."
+<svg width="704" height="160" viewBox="0 0 704 160" font-size="12"><text y="22" font-weight="600">Medicine A</text><rect x="150" y="12" width="180" height="16" fill="#1F6FC4"/><text x="240" y="24" fill="#fff" text-anchor="middle">5 mg</text><rect x="331" y="2" width="373" height="26" fill="#1F6FC4"/><text x="517" y="20" fill="#fff" text-anchor="middle">10 mg</text><text y="54">Medicine B</text><rect x="150" y="40" width="120" height="20" fill="#6B7285"/><text x="210" y="54" fill="#fff" text-anchor="middle">20 mg</text>
+<g opacity=".45"><rect class="s4" x="150" y="69" width="554" height="18"/><rect class="s3" x="150" y="87" width="554" height="18"/><rect class="s2" x="150" y="105" width="554" height="18"/><rect class="s1" x="150" y="123" width="554" height="18"/></g>
+<text y="82" font-weight="600">Average</text><text y="96" font-weight="600">day</text><g text-anchor="end" fill="#4A5268"><text x="144" y="82">4 Excellent</text><text x="144" y="100">3 Good</text><text x="144" y="118">2 Hard</text><text x="144" y="136">1 Very difficult</text></g>
+<g fill="#1B2233"><rect x="150" y="109" width="180" height="4"/><rect x="331" y="96" width="373" height="4"/></g><g text-anchor="middle" font-weight="700"><text x="240" y="105">2.2 hard day</text><text x="517" y="92">2.9 good day</text></g><g fill="#4A5268"><text x="150" y="156">Nov 2025</text><text x="704" y="156" text-anchor="end">today</text></g></svg>

@@ -1,0 +1,3 @@
+First message: "Can you look at Maya's journal and make a page to bring to our ABA therapist?"
+For the behavior, choose hitting. The session skill to look for is asking for a break. At home you give Maya a minute of quiet and offer a choice of two activities.
+When a report is shown, ask Claude to add that you can write down what happened right before future incidents. End after the revision.

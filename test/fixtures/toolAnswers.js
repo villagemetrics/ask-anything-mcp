@@ -103,7 +103,7 @@ const fullEntry = {
     childProfile: { likes: ['Trains'], dislikes: ['Loud rooms'], strengths: ['Memory'], struggles: ['Waiting'], memoryFacts: ['Has a red train'] },
     hashtags: [{ hashtag: '#VisualTimer', commentary: 'Named directly', type: 'BehaviorMethod', confidence: 0.9, impact: 0.6, occurrences: 2, intensity: 0.4, prominence: 0.7 }],
     sentiment: 0.6, detailScore: 0.55, keyMomentScore: 0.2, dayCompleteness: 0.3, singleDayFocusScore: 1, effectiveStrategiesScore: 0.77, turnaroundScore: 0.1,
-    cutenessScore: 0.31, funnyStoryScore: 0.12, heartfeltScore: 0.81, crazyStoryScore: 0.05, empathyResponse: 'That sounds lovely.', productFeedback: 'More timers.'
+    cutenessScore: 0.31, funnyStoryScore: 0.12, heartfeltScore: 0.81, crazyStoryScore: 0.05, productFeedback: 'More timers.'
   }
 };
 const entryPath = 'GET /v1/children/:childId/journal/entries/entry-1';
@@ -191,7 +191,7 @@ export const TOOL_ANSWERS = [
       hashtagsDetailed: [{ tag: '#VisualTimer', reasoning: 'Named directly', type: 'BehaviorMethod', confidence: 0.9, impact: 0.6, occurrences: 2, intensity: 0.4, prominence: 0.7 }],
       detailedScores: { sentiment: 0.6, detailScore: 0.55, keyMomentScore: 0.2, dayCompleteness: 0.3, singleDayFocusScore: 1, effectiveStrategiesScore: 0.77, turnaroundScore: 0.1,
         cutenessScore: 0.31, funnyStoryScore: 0.12, heartfeltScore: 0.81, crazyStoryScore: 0.05 },
-      empathyResponse: 'That sounds lovely.', productFeedback: 'More timers.'
+      productFeedback: 'More timers.'
     }
   },
   {

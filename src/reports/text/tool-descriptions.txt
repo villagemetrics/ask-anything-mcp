@@ -1,0 +1,68 @@
+What the server says when an assistant connects, then each report tool's description. A section starts at its name.
+
+=== instructions ===
+VillageMetrics holds a family's journal about their child: daily entries, a score for each day, and medicines.
+
+When a parent asks for a report, summary or page from the journal, call get_report_guide before any question or other tool. Choose doctor for a regular doctor visit, specialist for a new doctor, school for a teacher or IEP meeting, therapist for therapy or ABA, caregiver for a sitter or new caregiver, and sleep, behavior or medicine for a report about that one thing. This holds whether they paste a message from the VillageMetrics app or ask in their own words. The guide gives the questions to ask, what to read, the rules for numbers and words, and the page with the VillageMetrics logo. Follow it.
+
+A report's averages, percentages, and words such as "better" or "less often" come only from get_day_scores, get_medicine_history and check_comparisons. Never work them out yourself.
+
+=== get_report_guide ===
+How to make a report from the child's VillageMetrics journal that a parent can hand to someone else. Call this first, before asking the parent anything, whenever they want a report, a summary or a page to bring to an appointment.
+
+"doctor" is a report for a visit with the child's doctor: whether a medicine or dose should change, how the child has been since the last visit, or anything else the parent wants to settle there.
+
+"specialist" gives a new specialist or clinician the full history, what the family hopes will change, and what they have tried.
+"school" is for a teacher, IEP meeting or school team, with or without IEPs.
+"therapist" is for an ABA therapist, BCBA or other therapist working on one behavior.
+"caregiver" is a page for a new caregiver, babysitter, respite worker or relative caring for the child.
+"sleep" shows hard and easy nights and what happened before them.
+"behavior" shows when a behavior happens, what came before it and what has helped.
+"medicine" covers one medicine or the history of all medicines, including dose changes.
+
+The answer has the questions to ask, the steps, the rules every report follows, and the page to fill in with the VillageMetrics logo. It holds nothing about the child. No child needs to be selected.
+
+=== read_journal_entries ===
+Read every journal entry filed on a range of dates, newest first, in the family's own words. Use this, not a search, to count how often something is mentioned or to say what a pattern is.
+
+- total is how many entries the dates hold. To get each remaining page, call read_journal_entries with the whole nextPage object as the only input. Copy it unchanged. It already holds the dates and the next position. Repeat until nextPage is null. A count from only some of the pages is wrong.
+- words is what the family wrote or said. hashtags were added by the app's AI and can be wrong, so never count from them.
+- date is the day the entry was filed, which is the day its score counts on. Ranges of dates go by it.
+- shownAt is the day and time the app shows for the entry, where the parent is. It is earlier than date when the caregiver marked the entry as being about an earlier day. It is null when the time zone isn't known.
+- author is the name on the entry. authorRole is their role in the child's village today, or null when they aren't in it. parentGuardian doesn't say which parent.
+
+At most 400 days at a time.
+
+=== get_day_scores ===
+The child's score for each day of a range, from 1 (very difficult day) to 4 (excellent day), with the averages already worked out: for the whole range, by person, by calendar month, and by week counted from startDate. Never average scores yourself.
+
+- meaning is what the average says in words. Show it beside the number. onScale is how far along a drawn 1 to 4 scale its pointer goes.
+- scoredDays is how many of the days had a score.
+- byPerson is each person's own ratings, for people in the child's village today.
+- Days, weeks and months with no score are left out. The last week can be shorter than seven days.
+
+At most 400 days at a time. To compare two sets of days, use check_comparisons.
+
+=== get_medicine_history ===
+Every medicine the child has taken, as VillageMetrics has it: what they take now, and each stretch of time on the same medicines and doses, or on none, newest first. Each stretch has its dates, average day, number of journal entries, what changed, and how it compares with the medicines before and with all medicines.
+
+- comparisons says whether there is anything to compare: "ready"; "no_medicines", none on record; "no_scores", no day has a score yet; "not_ready", the comparisons haven't been worked out yet. When it isn't "ready", the numbers are null. Say so and never fill them in.
+- comparedWithPrior and comparedWithAll are ready to show: {"shows":"dash"} is a dash. Otherwise show percent with its word. "little to go on" is gray, with why as the reason. Never use another word.
+- change is what happened to a medicine since the stretch before: "new", "up from", "down from" or "changed from" the earlier dose, or null for no change. stopped lists medicines no longer taken.
+- started is when the child's unbroken time on that medicine began, and doseSince when this dose did. Null means the date isn't known.
+- scoresSince is the day the family's scores began, when that was partway through the stretch.
+- changedSinceAnalysis true means the family has changed the medicine records since the comparisons were worked out. The stretches still follow the records through today, with the right dates and medicines. One whose entries is null isn't in the comparisons yet, and neither is a comparison that is null. Never work them out yourself.
+- numbersCover, when it isn't null, gives the dates a stretch's average, entries and comparisons are for, because they aren't the stretch's own.
+- When nextOffset is not null, ask again with offset set to it.
+
+=== check_comparisons ===
+Whether a report may say that something changed. Send every pair of numbers the report compares and use only the word that comes back.
+
+counts: how often something was mentioned on each side, such as {"name":"hitting","first":{"times":9,"outOf":41},"second":{"times":3,"outOf":44}}. outOf is every entry you read on that side.
+- clear true: the report may say it happens more or less often, or is better or harder. direction says which way the second side went.
+- clear false: only "no clear change", "no clear difference", "may" or "maybe".
+
+averages: the average day over two sets of days, such as {"name":"since the visit","first":{"startDate":"2025-03-01","endDate":"2025-04-30"},"second":{"startDate":"2025-05-01","endDate":"2025-06-30"}}. A side can keep only some weekdays, leave out dates, or be a list of dates. Any length works.
+- comparison gives percent, the second average against the first, and the word to show: "better", "worse", "similar", or "little to go on" in gray with why as the reason.
+
+For two stretches on medicine, use the comparisons get_medicine_history gives instead, when it gives them. Put the earlier or usual side first.

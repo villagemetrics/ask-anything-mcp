@@ -689,6 +689,17 @@ describe('Hosted email import against the real API', function () {
       expect(await storedImports(mayaId)).to.have.length(before + 4);
     });
 
+    it('keeps two Claude accounts’ email lists independent for the same parent and child (AC-ACCT-07)', async function () {
+      const first = await assistantOf(lindseys);
+      const waiting = await listOf(first, mayaId, [email()]);
+      const tokens = await live.connect(lindsey, undefined, { keepEarlier: true, allowChanges: true, timeZone: ZONE });
+      const other = await assistantOf(tokens, 'auto');
+      expect((await other.add(waiting.list.listHandle, waiting.items)).error).to.include('no longer active');
+      const next = await listOf(other, mayaId, [email()]);
+      expect(await other.add(next.list.listHandle, next.items)).to.include({ added: 1, complete: true });
+      expect(await first.add(waiting.list.listHandle, waiting.items)).to.include({ added: 1, complete: true });
+    });
+
     it('reports a save it could not confirm when the approval ends before the retry, and lapses the list for a new approval', async function () {
       const assistant = await assistantOf(lindseys, 'legacy');
       const mails = [email(), email()];

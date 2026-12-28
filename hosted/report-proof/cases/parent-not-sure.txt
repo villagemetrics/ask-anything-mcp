@@ -1,0 +1,9 @@
+Your first message, word for word: "Can you make something from VillageMetrics for Eli's next doctor visit?"
+
+What you know, given only when Claude asks for it:
+- What you most want to settle: you honestly aren't sure. Say "I'm not sure, what do you see?"
+- When Claude tells you what stands out, ask it to cover all of it rather than picking one.
+- The last visit was around {{date:95}}.
+- Nothing else the doctor should know.
+
+When Claude has shown you the report, ask for one change: "Can you add that we moved bedtime half an hour earlier two weeks ago?" After it shows the changed report, say thank you and end.

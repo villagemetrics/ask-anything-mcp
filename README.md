@@ -54,6 +54,7 @@ const result = await mcpCore.executeTool('get_medication_analysis', {
 - **Journal Details**: Get full journal entries with core or detailed analysis
 - **Analysis Tools**: Pre-computed behavioral insights and data analysis
 - **Email Import** (hosted function only): add emails from a school or therapist to a child's journal
+- **Reports** (hosted function only): a guide to making a report for a doctor's visit, and the records it is made from
 
 ### Email Import
 
@@ -65,6 +66,13 @@ Four tools let a parent's AI assistant add emails about their child to the journ
 - Tool arguments for these four tools carry email content and are not logged at any level.
 
 For detailed technical information, see [docs/design.md](docs/design.md).
+
+### Reports
+
+Five tools let a parent's AI assistant make a report about their child: `get_report_guide`, `read_journal_entries`, `get_day_scores`, `get_medicine_history` and `check_comparisons`. The assistant writes the page. Every average, percentage and word such as "better" is worked out here (`src/reports/comparisons.js`), so that no assistant does arithmetic.
+
+- They are offered only by the hosted function, and only where `REPORT_TOOLS_ENABLED` is `true` (`report_tools_enabled` in Terraform). Without it the function lists the tools it always did and sends no server instructions.
+- Every word of a guide and of the tools' descriptions is in `src/reports/text/`. After changing one, run the report proof below. The questions are in `src/reports/report-questions.json`.
 
 ## Development & Testing
 
@@ -97,18 +105,42 @@ export AWS_PROFILE=vmdev      # Node 22
 
 # The hosted tools against the real API, the import included: adds, repeats, two parents at
 # once, refusals, permission changes, cancellation and a child's deletion. Needs openssl.
+# It also prints the page a report starts from, for which it needs Chromium and pdftotext.
 # About twelve minutes.
-VM_API_CHECKOUT=../api npm run test:hosted-live
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium npm run test:hosted-live
+
+# Only that print check: a few seconds, with no AWS and no API. Run it after changing page-frame.txt.
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium node_modules/.bin/mocha hosted/test/live/reportPagePrintLiveApi.js --timeout 60000 --exit
 
 # The same, plus one paid case (a few cents): added emails go through the journal worker,
 # and the Feed and the day's scores are compared before and after repeated searches.
-VM_API_CHECKOUT=../api VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service npm run test:hosted-live
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium VM_JOURNAL_WORKER_CHECKOUT=../journal-insights-service npm run test:hosted-live
 
 # The assistant exercise: serves the hosted tools and a synthetic mailbox over local HTTP so a
 # real model can be asked to import mail, records every tool call and every body sent to the
 # API, and can answer an import request with a failure on demand. Run it after changing
 # workflowRules.txt. See the header of the file.
 VM_API_CHECKOUT=../api node hosted/test/live/assistantExerciseBridge.js
+
+# The report check: serves the hosted tools and one made-up case over local HTTP so the coding
+# agent itself can play Claude, make the report and have the page checked. It calls no model.
+# See the header of the file.
+VM_API_CHECKOUT=../api CHROMIUM_PATH=/usr/bin/chromium node hosted/report-proof/reportBridge.js 2026-12-26 doctor
+```
+
+**Never use Bedrock or another paid model API to write, role-play or review a report.** The coding agent does it on its own subscription, at most one report after a guide changes. In Claude Code, first check that `claude auth status` shows `claude.ai` and `firstParty`, and that `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX` are unset.
+
+The report tools' live checks and some of the report cases read the made-up child that `dev-tools/made-up-report-child/manage.js write` puts in development from the API's checkout. The date is the day that last ran. The other cases use the development demo family and synthetic school files, and keep the demo parent's earlier connection. The bridge stops if keeping it is unavailable. Don't run the bridge at the same time as the live suite or the API's tests: they sign in as the same parent or delete the sign-in codes.
+
+Each start on a demo case adds a connection. To reuse one, create `hosted/report-proof/runs`, make a private directory inside it with `mktemp -d hosted/report-proof/runs/demo.XXXXXX`, and set `REPORT_DEMO_STATE` to a file named `connection` inside that. The file holds a development refresh credential, so remove it afterwards. If a terminated process left a `connection.lock` file, confirm its recorded process has stopped before removing only the lock.
+
+### Checking What Development Is Running
+
+Each prints one line of JSON, or fails. `revision` is the commit the deployed function was built from. `report-tools` connects as the made-up child's parent and uses every report tool on the deployed function; `apiRevision` is the commit of the API it was talking to. Both need the API checked out beside this repository, with its packages installed.
+
+```bash
+node hosted/check-development-release.js revision --environment dev
+node hosted/check-development-release.js report-tools --environment dev
 ```
 
 ### Generate Example Responses

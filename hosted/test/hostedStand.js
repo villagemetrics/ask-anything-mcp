@@ -4,7 +4,7 @@
 // request carries, as the real one does.
 //
 //   export AWS_PROFILE=vmdev
-//   const stand = await startHostedStand();
+//   const stand = await startHostedStand();      // or { reportToolsEnabled: false }, as production is before its release
 //   const lindsey = stand.family({ children: [{ childId, fullName: 'Maya Thompson', preferredName: 'Maya' }], allowChanges: true });
 //   lindsey.answers['GET /v1/feed/:childId'] = { items: [], nextOffset: null };   // or a function of the request
 //   const claude = await stand.claude(lindsey, 'legacy');     // or 'auto' for the 2026-07-28 protocol
@@ -12,6 +12,8 @@
 //   lindsey.refusal = { status: 500, body: {} };              // every read answers this until it is set back to null
 //   stand.sent(lindsey)          // what the API received under this family's credential, past the exchange
 //   lindsey.imports              // its email import routes (test/emailImport/fakeImportApi.js): script answers, mark emails saved
+//   stand.answerAnyone['POST /v1/assistant-connection/report-guides'] = () => ({});    // a route with no child in its path
+//   stand.logged                 // every request record the function wrote
 //   await stand.stop();          // removes every row the run stored
 //
 // Rows are named hosted-tools-test-… and also expire on their own within a day. They carry no
@@ -76,10 +78,12 @@ export function developmentTable() {
   };
 }
 
-export async function startHostedStand() {
+export async function startHostedStand({ reportToolsEnabled = true } = {}) {
   muteToolLogs();
   const table = developmentTable();
   const families = [];
+  const answerAnyone = {};
+  const logged = [];
   const secretToken = prefix => `${prefix}${randomBytes(32).toString('base64url')}`;
   const refusedChild = { status: 403, body: { error: 'Refused', code: 'MCP_CHILD_ACCESS_DENIED' } };
 
@@ -91,7 +95,10 @@ export async function startHostedStand() {
       const selectionRevision = await table.select(family.connectionId, body.childId, body.expectedRevision);
       return selectionRevision ? { body: { selectionRevision } } : { status: 412, body: { error: 'Changed', code: 'SELECTION_CHANGED' } };
     }
+    const shared = answerAnyone[`${method} ${path}`];
+    if (shared) return { body: await shared(request) };
     const childId = family.children.map(child => child.childId).find(id => path.split('/').includes(id));
+    if (!childId && path === '/v1/assistant-connection/report-guides') return undefined;
     if (!childId && path !== '/v1/product-feedback') return refusedChild;
     if (family.refusal) return family.refusal;
     if (path.includes('/journal/email-imports')) {
@@ -121,7 +128,7 @@ export async function startHostedStand() {
   });
 
   const config = {
-    ...loadConfig({ CONNECT_BASE_URL: 'https://connect.example', VM_API_BASE_URL: api.url, EXCHANGE_SECRET_PARAMETER: '/vm/secrets/example', TOOL_STATE_TABLE: TABLE })
+    ...loadConfig({ CONNECT_BASE_URL: 'https://connect.example', VM_API_BASE_URL: api.url, EXCHANGE_SECRET_PARAMETER: '/vm/secrets/example', TOOL_STATE_TABLE: TABLE, REPORT_TOOLS_ENABLED: String(reportToolsEnabled) })
   };
   const secret = { current: async () => 'service-secret', refresh: async () => 'service-secret' };
   const stored = { tableName: TABLE, client: table.documents };
@@ -132,13 +139,15 @@ export async function startHostedStand() {
     importRows: createImportRows(stored),
     callStore: createCallStore(stored),
     httpsAgent: api.httpsAgent,
-    log: () => {}
+    log: record => logged.push(record)
   });
 
   const claude = (family, mode) => connectClaude(handle, () => family.accessToken, mode, RESOURCE);
   return {
     table,
     claude,
+    answerAnyone,
+    logged,
     childId: () => table.id('child'),
     family({ children, parentsAndGuardians = [], allowChanges = false, timeZone = null }) {
       const [child] = children;

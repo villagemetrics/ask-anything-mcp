@@ -16,7 +16,11 @@ Then ask Claude something: "What's been happening with Maya this week?"
 
 Only a parent or guardian can connect Claude. Your approval lasts until you end it: in the VillageMetrics app, under **Settings** → **AI Tool Access**, choose **Disconnect**.
 
-Claude Code can add the same address. If you use both, add it on claude.ai only: a new approval replaces the earlier one. ChatGPT isn't available yet.
+If you use the same Claude subscription in Claude Code and on claude.ai, add the address on claude.ai only. Claude Code picks up that connection. With another account or without a Claude subscription login, add the address in Claude Code.
+
+You can keep up to five Claude accounts connected. Tick the box to keep earlier connections when you approve another account. Otherwise, or at five, the new approval replaces them all. The latest choice about changes applies to all accounts. **Disconnect** ends access for all of them.
+
+ChatGPT isn't available yet.
 
 The full article is [External AI Integration](https://docs.villagemetrics.com/ai-tools-integration/).
 

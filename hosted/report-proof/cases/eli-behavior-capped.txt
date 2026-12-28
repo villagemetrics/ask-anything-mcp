@@ -1,0 +1,3 @@
+First message: "Please make a report comparing how often Eli throws things in the year before {{date:50}} and since then, up to today. Tell me what happens before it and what helps."
+You think changes of activity can set it off. If Claude proposes reading only the last two months of each side, say, "Please use the two-month count and keep the scores across the full dates." You have no other notes.
+After the report ask to add that the family will write down what happened right before Eli threw something. End after the revision.

@@ -16,3 +16,6 @@ examples/ask-anything-mcp-tool-examples.md
 # Terraform working files
 .terraform/
 .terraform.lock.hcl
+
+# Pages written by hosted/report-proof/reportBridge.js
+hosted/report-proof/runs/

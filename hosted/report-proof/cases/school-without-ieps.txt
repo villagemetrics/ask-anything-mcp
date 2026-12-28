@@ -1,0 +1,2 @@
+First message: "Can you make a page for Maya's teacher about what helps Maya learn, from the journal?"
+Say you have no IEP to add, when asked. You want the teacher to offer Maya two choices when an activity changes. When Claude asks about leaving things out, say to leave out guanfacine and any other medicine. After the report, ask to add that the family can send a picture schedule. End when the changed page arrives.

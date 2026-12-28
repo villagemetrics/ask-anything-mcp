@@ -3,7 +3,7 @@
 //
 //   const log = createRequestLog();
 //   log({ method: 'POST', status: 200, outcome: 'served', era: 'modern', tool: 'list_children', durationMs: 412, requestBytes: 96, responseBytes: 833 });
-const FIELDS = ['method', 'status', 'outcome', 'era', 'rpc', 'tool', 'toolOutcome', 'durationMs', 'requestBytes', 'responseBytes', 'errorName'];
+const FIELDS = ['method', 'status', 'outcome', 'era', 'rpc', 'tool', 'toolOutcome', 'durationMs', 'requestBytes', 'responseBytes', 'errorName', 'uncountedGuideError'];
 
 export function createRequestLog(write = line => process.stdout.write(line + '\n')) {
   return record => {

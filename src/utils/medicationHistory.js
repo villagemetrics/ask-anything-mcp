@@ -22,7 +22,7 @@ export const formatDay = date => {
 export const daysThrough = (first, last) => Math.round((Date.parse(dayOf(last)) - Date.parse(dayOf(first))) / DAY) + 1;
 
 /** Two names are the same medication after trimming, collapsing inner spaces and ignoring capitals. */
-const medicationNameKey = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
+export const medicationNameKey = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
 const dosageAt = (dosages, time) => (dosages?.[time]?.amount > 0 ? dosages[time] : null);
 

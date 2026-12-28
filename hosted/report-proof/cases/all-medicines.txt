@@ -1,0 +1,3 @@
+First message: "Can you make a report of all the medicines Eli has taken, using the VillageMetrics journal?"
+When asked, say you want the full history of all of them. The family also gave melatonin on some weekends before collecting doses in VillageMetrics, and you cannot say when that started.
+After seeing the report, ask to add that the family will check the old medicine bottles for dates. End once the changed page is shown.

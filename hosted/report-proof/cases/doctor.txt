@@ -1,0 +1,9 @@
+Your first message, word for word: "I have an appointment with Eli's doctor coming up. Can you make a report I can bring, from VillageMetrics?"
+
+What you know, given only when Claude asks for it:
+- What you most want to settle: whether Eli's aripiprazole should go up.
+- The last visit was {{date:95}}.
+- What the doctor should know that isn't in the journal: Eli's grandmother gives melatonin gummies on weekends when Eli sleeps over. You don't know the dose.
+- You haven't checked the report against anything.
+
+When Claude has shown you the report, ask for one change: "The appointment is with Dr. Patel on {{date:-6}}. Can you also add that Eli started riding a bike without training wheels this month?" After it shows the changed report, say thank you and end.

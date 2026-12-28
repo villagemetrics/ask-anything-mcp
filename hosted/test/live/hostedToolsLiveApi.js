@@ -32,6 +32,7 @@ import { hostedLive, TABLE } from './hostedLiveHarness.js';
 const ENDED = 'This VillageMetrics connection has ended. Choose Connect again in Claude.';
 const NO_CHILD = 'No child selected. Please use the "select_child" tool first.';
 const PACKAGE_TOOLS = new ToolRegistry(new SessionManager(), { tokenType: 'mcp', mcpToken: 'synthetic-not-a-token' }).getToolDefinitions();
+const REPORT_TOOLS = ['get_report_guide', 'read_journal_entries', 'get_day_scores', 'get_medicine_history', 'check_comparisons'];
 const ERAS = [['legacy', 'the earlier protocol'], ['auto', 'the 2026-07-28 protocol']];
 
 describe('Hosted tools against the real API', function () {
@@ -54,7 +55,8 @@ describe('Hosted tools against the real API', function () {
   let apiRequests;     // every request the API received: { method, path, authorization, body }
   let logged;          // every request record the function wrote
 
-  const today = new Date().toISOString().slice(0, 10);
+  // The API's date-based lookup searches backward from its local calendar date.
+  const today = new Intl.DateTimeFormat('en-CA').format(new Date());
   const MAYA_NOTE = `Maya asked for a break in the calm corner ${randomUUID()}`;
   const NOAH_NOTE = `Noah finished his worksheet with the visual timer ${randomUUID()}`;
 
@@ -209,10 +211,10 @@ describe('Hosted tools against the real API', function () {
         // A selection belongs to the approval, so the one the other protocol's run made is cleared.
         await documents.send(new DeleteCommand({ TableName: TABLE, Key: pointerKey(await connectionIdOf(sam)) }));
         const hosted = await claude(sams, mode);
-        // The package's own tools, unchanged, and email import after them.
+        // The package's own tools, unchanged, then email import, then the report tools.
         const offered = await hosted.tools();
-        expect(offered.filter(tool => !EMAIL_IMPORT_TOOL_NAMES.includes(tool.name))).to.deep.equal(PACKAGE_TOOLS);
-        expect(offered.map(tool => tool.name).filter(name => EMAIL_IMPORT_TOOL_NAMES.includes(name))).to.deep.equal(EMAIL_IMPORT_TOOL_NAMES);
+        expect(offered.slice(0, PACKAGE_TOOLS.length)).to.deep.equal(PACKAGE_TOOLS);
+        expect(offered.slice(PACKAGE_TOOLS.length).map(tool => tool.name)).to.deep.equal([...EMAIL_IMPORT_TOOL_NAMES, ...REPORT_TOOLS]);
         expect(JSON.stringify(await hosted.tools())).to.not.match(DEVICE_INSTRUCTION);
 
         const month = { timeRange: 'last_30_days' };
@@ -317,8 +319,11 @@ describe('Hosted tools against the real API', function () {
       expect(article).to.include('Sign in to Village Metrics').and.include('Choose **Allow**');
       // ChatGPT is not available yet, and nothing says it never will be (AC-TELL-03).
       expect(article).to.include("**ChatGPT** isn't available yet").and.not.match(/ChatGPT[^.]*\b(never|won't|will not)\b/i);
-      // A parent who uses both adds it once, on claude.ai.
-      expect(article).to.include('Claude Code can add the same address').and.include('add the address on claude.ai only');
+      // Claude Code shares a subscription's connection. A different account can keep the first.
+      expect(article).to.include('same Claude subscription in both places, add the address on claude.ai only');
+      expect(article).to.include('different account or sign in to Claude Code without a Claude subscription, add the address in Claude Code');
+      expect(article).to.include('tick the box to keep your earlier connections')
+        .and.include('**Disconnect** ends access for all your connected Claude accounts at once');
     });
 
     it('shows Claude nothing more about the people in a village than names and roles', async function () {

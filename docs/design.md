@@ -18,6 +18,7 @@ ask-anything-mcp/
 │   ├── index.js              # The package's command: prints how to connect Claude
 │   ├── lib/                  # Library mode, used by our own services
 │   ├── emailImport/          # Email import tools, offered by the hosted function only
+│   ├── reports/              # Report guide and its tools, offered by the hosted function only
 │   ├── session/              # Stateful session management
 │   ├── tools/                # Tool implementations
 │   │   ├── session/          # Child selection tools
@@ -320,7 +321,7 @@ Our own services install it as a library. Its command, `ask-anything-mcp`, is ke
 
 - The API checks the credential on every request
 - All API calls use HTTPS
-- Access is read-only, except email import once a parent turns on **Let Claude make changes**
+- Access is read-only, except email import once a parent turns on **Let Claude make changes**. Asking for a report's guide also leaves a usage record of which report it was, with nothing about the child
 - No PHI is logged or cached beyond session
 - Session data is cleared after 24 hours
 - Rate limiting prevents abuse
