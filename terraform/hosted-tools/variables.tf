@@ -30,7 +30,7 @@ variable "image_tag" {
 
 variable "ecr_image_lifecycle_count" {
   type    = number
-  default = 20
+  default = 5
 }
 
 variable "reserved_concurrency" {

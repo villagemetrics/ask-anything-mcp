@@ -20,6 +20,7 @@ on:
       - 'package-lock.json'
       - 'terraform/hosted-tools/**'
       - '.github/workflows/hosted-tools-deploy.yml'
+      - '.github/scripts/activate-hosted-tools.sh'
 
 permissions:
   contents: read
@@ -143,8 +144,7 @@ jobs:
 
       - name: Tag image as active after successful deployment
         run: |
-          MANIFEST=$(aws ecr batch-get-image --repository-name "$IMAGE_NAME" --image-ids imageTag="$COMMIT_HASH" --query 'images[0].imageManifest' --output text)
-          aws ecr put-image --repository-name "$IMAGE_NAME" --image-tag active --image-manifest "$MANIFEST" > /dev/null
+          bash .github/scripts/activate-hosted-tools.sh
 
   deploy-prod:
     if: github.repository == 'villagemetrics/ask-anything-mcp' && github.ref == 'refs/heads/main'
@@ -212,5 +212,4 @@ jobs:
 
       - name: Tag image as active after successful deployment
         run: |
-          MANIFEST=$(aws ecr batch-get-image --repository-name "$IMAGE_NAME" --image-ids imageTag="$COMMIT_HASH" --query 'images[0].imageManifest' --output text)
-          aws ecr put-image --repository-name "$IMAGE_NAME" --image-tag active --image-manifest "$MANIFEST" > /dev/null
+          bash .github/scripts/activate-hosted-tools.sh
