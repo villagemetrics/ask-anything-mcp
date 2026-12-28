@@ -44,5 +44,5 @@ variable "log_retention_days" {
 
 variable "report_tools_enabled" {
   type        = bool
-  description = "Whether Claude is offered the report guides and the tools behind them. False in production until its release step"
+  description = "Whether Claude is offered the report guides and the tools behind them"
 }
