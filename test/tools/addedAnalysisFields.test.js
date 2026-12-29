@@ -8,7 +8,7 @@ import { ToolRegistry } from '../../src/tools/registry.js';
 
 const RESULTS = JSON.parse(readFileSync(new URL('../fixtures/made-up-analysis-results.json', import.meta.url), 'utf8'));
 const ADDED = new Set(['scoredDays', 'previousScoredDays', 'lastScoredDay', 'standoutHashtags', 'recordedBy', 'dailyScoresBefore', 'scoredCombinations',
-  'colorOrder', 'ratedDays', 'previousRatedDays', 'journaledDays', 'alwaysHard', 'category', 'standing', 'headlineHashtags', 'entryTotals', 'frequencyGroups']);
+  'colorOrder', 'ratedDays', 'previousRatedDays', 'journaledDays', 'daysWithHashtag', 'alwaysHard', 'category', 'standing', 'headlineHashtags', 'entryTotals', 'frequencyGroups']);
 
 const RANGE = { timeRange: 'last_30_days' };
 // Each tool, what it is asked, and something from the family's results that its answer has to hold

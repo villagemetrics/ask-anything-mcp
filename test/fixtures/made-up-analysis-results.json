@@ -1,7 +1,7 @@
 {
  "overview": {
   "analysisMeta": {
-   "generatedOn": "2026-12-29T04:18:38.209Z",
+   "generatedOn": "2026-12-29T08:46:31.957Z",
    "dateRange": {
     "type": "last_30_days",
     "startDate": "2026-11-01T00:00:00Z",
@@ -504,42 +504,48 @@
         "ratePerJournalEntry": 0.29,
         "changePercentFromPriorCocktail": 1.42,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.62
+        "changePercentFromAllCocktails": 0.62,
+        "daysWithHashtag": 5
        },
        "Tantrum": {
         "occurrenceCount": 5,
         "ratePerJournalEntry": 0.29,
         "changePercentFromPriorCocktail": 0.07,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.05
+        "changePercentFromAllCocktails": 0.05,
+        "daysWithHashtag": 5
        },
        "Overtiredness": {
         "occurrenceCount": 4,
         "ratePerJournalEntry": 0.24,
         "changePercentFromPriorCocktail": 1,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.48
+        "changePercentFromAllCocktails": 0.48,
+        "daysWithHashtag": 4
        },
        "Frustration": {
         "occurrenceCount": 3,
         "ratePerJournalEntry": 0.18,
         "changePercentFromPriorCocktail": 0.5,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.28
+        "changePercentFromAllCocktails": 0.28,
+        "daysWithHashtag": 3
        },
        "NonCompliance": {
         "occurrenceCount": 2,
         "ratePerJournalEntry": 0.12,
         "changePercentFromPriorCocktail": -0.2,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.14
+        "changePercentFromAllCocktails": -0.14,
+        "daysWithHashtag": 2
        },
        "EmotionalDysregulation": {
         "occurrenceCount": 1,
         "ratePerJournalEntry": 0.06,
         "changePercentFromPriorCocktail": -0.71,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.62
+        "changePercentFromAllCocktails": -0.62,
+        "daysWithHashtag": 1
        }
       },
       "incidents": {
@@ -548,7 +554,8 @@
         "ratePerJournalEntry": 0.29,
         "changePercentFromPriorCocktail": 0.07,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.05
+        "changePercentFromAllCocktails": 0.05,
+        "daysWithHashtag": 5
        }
       }
      }
@@ -612,49 +619,56 @@
         "ratePerJournalEntry": 0.27,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.03
+        "changePercentFromAllCocktails": -0.03,
+        "daysWithHashtag": 9
        },
        "EmotionalDysregulation": {
         "occurrenceCount": 7,
         "ratePerJournalEntry": 0.21,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.33
+        "changePercentFromAllCocktails": 0.33,
+        "daysWithHashtag": 7
        },
        "Hitting": {
         "occurrenceCount": 7,
         "ratePerJournalEntry": 0.21,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0
+        "changePercentFromAllCocktails": 0,
+        "daysWithHashtag": 7
        },
        "NonCompliance": {
         "occurrenceCount": 5,
         "ratePerJournalEntry": 0.15,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0.08
+        "changePercentFromAllCocktails": 0.08,
+        "daysWithHashtag": 5
        },
        "Frustration": {
         "occurrenceCount": 4,
         "ratePerJournalEntry": 0.12,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.15
+        "changePercentFromAllCocktails": -0.15,
+        "daysWithHashtag": 4
        },
        "Overtiredness": {
         "occurrenceCount": 4,
         "ratePerJournalEntry": 0.12,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.26
+        "changePercentFromAllCocktails": -0.26,
+        "daysWithHashtag": 4
        },
        "StomachAche": {
         "occurrenceCount": 4,
         "ratePerJournalEntry": 0.12,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.33
+        "changePercentFromAllCocktails": -0.33,
+        "daysWithHashtag": 4
        }
       },
       "incidents": {
@@ -663,14 +677,16 @@
         "ratePerJournalEntry": 0.27,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": -0.03
+        "changePercentFromAllCocktails": -0.03,
+        "daysWithHashtag": 9
        },
        "Hitting": {
         "occurrenceCount": 7,
         "ratePerJournalEntry": 0.21,
         "changePercentFromPriorCocktail": null,
         "alwaysHard": true,
-        "changePercentFromAllCocktails": 0
+        "changePercentFromAllCocktails": 0,
+        "daysWithHashtag": 7
        }
       }
      }
@@ -712,7 +728,7 @@
  },
  "behaviorGoals": {
   "analysisMeta": {
-   "generatedOn": "2026-12-29T04:18:38.262Z",
+   "generatedOn": "2026-12-29T08:46:32.011Z",
    "dateRange": {
     "type": "last_30_days",
     "startDate": "2026-11-01T00:00:00Z",
@@ -1487,7 +1503,7 @@
  },
  "journal": {
   "analysisMeta": {
-   "generatedOn": "2026-12-29T04:18:38.305Z",
+   "generatedOn": "2026-12-29T08:46:32.030Z",
    "dateRange": {
     "type": "last_30_days",
     "startDate": "2026-11-01T00:00:00Z",
@@ -4679,7 +4695,7 @@
  },
  "medications": {
   "analysisMeta": {
-   "generatedOn": "2026-12-29T04:18:38.330Z",
+   "generatedOn": "2026-12-29T08:46:32.058Z",
    "dateRange": {
     "type": "last_30_days",
     "startDate": "2026-11-01T00:00:00Z",
@@ -4974,42 +4990,48 @@
          "ratePerJournalEntry": 0.29,
          "changePercentFromPriorCocktail": 1.42,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.62
+         "changePercentFromAllCocktails": 0.62,
+         "daysWithHashtag": 5
         },
         "Tantrum": {
          "occurrenceCount": 5,
          "ratePerJournalEntry": 0.29,
          "changePercentFromPriorCocktail": 0.07,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.05
+         "changePercentFromAllCocktails": 0.05,
+         "daysWithHashtag": 5
         },
         "Overtiredness": {
          "occurrenceCount": 4,
          "ratePerJournalEntry": 0.24,
          "changePercentFromPriorCocktail": 1,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.48
+         "changePercentFromAllCocktails": 0.48,
+         "daysWithHashtag": 4
         },
         "Frustration": {
          "occurrenceCount": 3,
          "ratePerJournalEntry": 0.18,
          "changePercentFromPriorCocktail": 0.5,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.28
+         "changePercentFromAllCocktails": 0.28,
+         "daysWithHashtag": 3
         },
         "NonCompliance": {
          "occurrenceCount": 2,
          "ratePerJournalEntry": 0.12,
          "changePercentFromPriorCocktail": -0.2,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.14
+         "changePercentFromAllCocktails": -0.14,
+         "daysWithHashtag": 2
         },
         "EmotionalDysregulation": {
          "occurrenceCount": 1,
          "ratePerJournalEntry": 0.06,
          "changePercentFromPriorCocktail": -0.71,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.62
+         "changePercentFromAllCocktails": -0.62,
+         "daysWithHashtag": 1
         }
        },
        "incidents": {
@@ -5018,7 +5040,8 @@
          "ratePerJournalEntry": 0.29,
          "changePercentFromPriorCocktail": 0.07,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.05
+         "changePercentFromAllCocktails": 0.05,
+         "daysWithHashtag": 5
         }
        }
       },
@@ -5117,49 +5140,56 @@
          "ratePerJournalEntry": 0.27,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.03
+         "changePercentFromAllCocktails": -0.03,
+         "daysWithHashtag": 9
         },
         "EmotionalDysregulation": {
          "occurrenceCount": 7,
          "ratePerJournalEntry": 0.21,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.33
+         "changePercentFromAllCocktails": 0.33,
+         "daysWithHashtag": 7
         },
         "Hitting": {
          "occurrenceCount": 7,
          "ratePerJournalEntry": 0.21,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0
+         "changePercentFromAllCocktails": 0,
+         "daysWithHashtag": 7
         },
         "NonCompliance": {
          "occurrenceCount": 5,
          "ratePerJournalEntry": 0.15,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0.08
+         "changePercentFromAllCocktails": 0.08,
+         "daysWithHashtag": 5
         },
         "Frustration": {
          "occurrenceCount": 4,
          "ratePerJournalEntry": 0.12,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.15
+         "changePercentFromAllCocktails": -0.15,
+         "daysWithHashtag": 4
         },
         "Overtiredness": {
          "occurrenceCount": 4,
          "ratePerJournalEntry": 0.12,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.26
+         "changePercentFromAllCocktails": -0.26,
+         "daysWithHashtag": 4
         },
         "StomachAche": {
          "occurrenceCount": 4,
          "ratePerJournalEntry": 0.12,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.33
+         "changePercentFromAllCocktails": -0.33,
+         "daysWithHashtag": 4
         }
        },
        "incidents": {
@@ -5168,14 +5198,16 @@
          "ratePerJournalEntry": 0.27,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": -0.03
+         "changePercentFromAllCocktails": -0.03,
+         "daysWithHashtag": 9
         },
         "Hitting": {
          "occurrenceCount": 7,
          "ratePerJournalEntry": 0.21,
          "changePercentFromPriorCocktail": null,
          "alwaysHard": true,
-         "changePercentFromAllCocktails": 0
+         "changePercentFromAllCocktails": 0,
+         "daysWithHashtag": 7
         }
        }
       },
